@@ -88,6 +88,12 @@ Notation xregmap  := XRegMap.map.
 Notation rflagmap := RflagMap.map.
 
 (* -------------------------------------------------------------------- *)
+Variant observation :=
+| OMem of Z
+| OBranch of bool
+| OJumpi of Z.
+
+(* -------------------------------------------------------------------- *)
 Section SEM.
 
 Context {syscall_state : Type} {sc_sem : syscall_sem syscall_state} `{asm_d : asm} {call_conv: calling_convention}.
@@ -149,6 +155,7 @@ Context {asm_scsem : asm_syscall_sem}.
 
 Notation asm_result := (result error asmmem).
 Notation asm_result_state := (result error asm_state).
+Notation asm_result_state_and_obs := (result error (asm_state * seq observation)).
 
 (* -------------------------------------------------------------------- *)
 Definition st_get_rflag (s : asmmem) (rf : rflag_t) :=
@@ -200,14 +207,17 @@ Definition eval_JMP p dst (s: asm_state) : asm_result_state :=
   else type_error.
 
 (* -------------------------------------------------------------------- *)
-Definition eval_Jcc lbl ct (s : asm_state) : asm_result_state :=
+Definition eval_Jcc lbl ct (s : asm_state) : asm_result_state_and_obs :=
   Let b := eval_cond_mem s ct in
-  if b
-  then
-    (* Jump to instruction immediately following lbl. *)
-    Let ip := find_label lbl s.(asm_c) in ok (st_write_ip ip.+1 s)
-  else
-    ok (st_write_ip s.(asm_ip).+1 s).
+  Let s' :=
+    if b
+    then
+      (* Jump to instruction immediately following lbl. *)
+      Let ip := find_label lbl s.(asm_c) in ok (st_write_ip ip.+1 s)
+    else
+      ok (st_write_ip s.(asm_ip).+1 s)
+  in
+  ok (s', [:: OBranch b]).
 
 (* -------------------------------------------------------------------- *)
 Definition word_of_scale (n:nat) : pointer := wrepr Uptr (two_power_nat n).
@@ -413,6 +423,28 @@ Definition exec_instr_op idesc args (s:asmmem) : exec asmmem :=
 Definition eval_op o args m :=
   exec_instr_op (instr_desc_op o) args m.
 
+Definition mem_operand_addr (s : asmmem) (args : asm_args) (ad : arg_desc) : option pointer :=
+  match ad with
+  | ADExplicit (AK_mem _) i _ =>
+    if onth args i is Some (Addr a) then Some (decode_addr s a) else None
+  | _ => None
+  end.
+
+(* An operand that is both read and written is observed twice. *)
+Definition obs_op (o : asm_op_t') (args : asm_args) (s : asmmem) : seq observation :=
+  let d := instr_desc_op o in
+  [seq OMem (wunsigned a) | a <- pmap (mem_operand_addr s args) (d.(id_in) ++ d.(id_out))].
+
+(* A syscall is compiled to a call: it leaks the slot where the return address
+   is pushed, as [CALL] does, and then the pointer it is passed. *)
+Definition obs_syscall (o : syscall_t) (s : asmmem) : seq observation :=
+  let sp : pointer := s.(asm_reg) ad_rsp in
+  let push := OMem (wunsigned (sp - wrepr Uptr (wsize_size Uptr))%R) in
+  match o, call_reg_args with
+  | RandomBytes _ _, r :: _ => [:: push; OMem (wunsigned (s.(asm_reg) r))]
+  | RandomBytes _ _, [::] => [:: push]
+  end.
+
 (* -------------------------------------------------------------------- *)
 Definition eval_POP (s: asm_state) : exec (asm_state * wreg) :=
   Let sp := truncate_word Uptr (s.(asm_m).(asm_reg) ad_rsp) in
@@ -446,48 +478,56 @@ Definition return_address_from (s: asm_state) : option (word Uptr) :=
     encode_label labels (asm_f s, lbl)
   else None.
 
-Definition eval_instr (i : asm_i_r) (s: asm_state) : exec asm_state :=
+Definition eval_instr (i : asm_i_r) (s: asm_state) : asm_result_state_and_obs :=
   match i with
   | ALIGN
-  | LABEL _ _    => ok (st_write_ip (asm_ip s).+1 s)
+  | LABEL _ _    => ok (st_write_ip (asm_ip s).+1 s, [::])
   | STORELABEL dst lbl =>
     if encode_label labels (asm_f s, lbl) is Some p then
       let m := mem_write_reg MSB_MERGE dst p s.(asm_m)in
-      ok (st_update_next m s)
+      ok (st_update_next m s, [::])
     else type_error
-  | JMP lbl   => eval_JMP p lbl s
+  | JMP lbl   =>
+    Let s' := eval_JMP p lbl s in
+    ok (s', [::])
   | JMPI d =>
     Let v := eval_asm_arg (AK_mem Aligned) s d (lword Uptr) >>= to_pointer in
     if decode_label labels v is Some lbl then
-      eval_JMP p lbl s
+      Let s' := eval_JMP p lbl s in
+      ok (s', [:: OJumpi (wunsigned v)])
     else type_error
   | Jcc   lbl ct => eval_Jcc lbl ct s
   | JAL d lbl =>
       if return_address_from s is Some ra then
         let s' := st_update_next (mem_write_reg MSB_CLEAR d ra s) s in
-        eval_JMP p lbl s'
+        Let s' := eval_JMP p lbl s' in
+        ok (s', [::])
       else type_error
   | CALL lbl =>
       if return_address_from s is Some ra then
-        eval_PUSH ra s >>= eval_JMP p lbl
+        let sp : pointer := s.(asm_reg) ad_rsp in
+        Let s' := eval_PUSH ra s >>= eval_JMP p lbl in
+        ok (s', [:: OMem (wunsigned (sp - wrepr Uptr (wsize_size Uptr))%R)])
       else type_error
   | POPPC =>
     Let: (s', dst) := eval_POP s in
     if decode_label labels dst is Some lbl then
-      eval_JMP p lbl s'
+      let sp : pointer := s.(asm_reg) ad_rsp in
+      Let s' := eval_JMP p lbl s' in
+      ok (s', [:: OMem (wunsigned sp)])
     else type_error
   | AsmOp o args =>
     Let m := eval_op o args s.(asm_m) in
-    ok (st_update_next m s)
+    ok (st_update_next m s, obs_op o args s.(asm_m))
   | SysCall o =>
     Let m := eval_syscall o s.(asm_m) in
-    ok (st_update_next m s)
+    ok (st_update_next m s, obs_syscall o s.(asm_m))
   | Declassify_val ty arg =>
    (* Let v := eval_asm_arg (AK_mem Unaligned) s arg ty in *)
-    ok (st_update_next (asm_m s) s)
+    ok (st_update_next (asm_m s) s, [::])
   | Declassify_mem _ addr =>
    (* let v := decode_addr s addr in *)
-    ok (st_update_next (asm_m s) s)
+    ok (st_update_next (asm_m s) s, [::])
   end.
 
 (* -------------------------------------------------------------------- *)
@@ -560,24 +600,29 @@ Proof.
   by transitivity s1.
 Qed.
 
-Lemma eval_instr_invariant (i: asm_i_r) (s s': asm_state) :
-  eval_instr i s = ok s' →
-  s ≡ s'.
+Lemma eval_instr_invariant (i: asm_i_r) (s: asm_state) (r: asm_state * seq observation) :
+  eval_instr i s = ok r →
+  s ≡ r.1.
 Proof.
   case: i => [ | ? ? | ? ? | ? | ? | ? ? | ? ? | ? | | ? ? | ? | ?? | ?] /=.
   1, 2: by move => /ok_inj <-.
   - by case: encode_label => // ? /ok_inj <-.
-  - exact: eval_JMP_invariant.
-  - t_xrbindP => ????; case: decode_label => // ?; exact: eval_JMP_invariant.
-  - rewrite /eval_Jcc; t_xrbindP => - []; t_xrbindP => _.
-    + by move => _ _ <- /=.
-    by move => <-.
-  - case: return_address_from => // ra /eval_JMP_invariant /=.
-    by rewrite mem_write_reg_invariant.
-  - by case: return_address_from => // ra; rewrite /eval_PUSH; t_xrbindP => ? ? _ ? /mem_write_mem_invariant -> <- /eval_JMP_invariant /=; rewrite mem_write_reg_invariant.
+  - by t_xrbindP => ? /eval_JMP_invariant ? <-.
+  - t_xrbindP => ????; case: decode_label => // ?.
+    by t_xrbindP => ? /eval_JMP_invariant ? <-.
+  - rewrite /eval_Jcc; t_xrbindP => - [] _ ? /=; t_xrbindP.
+    + by move => ? _ <- <-.
+    by move => <- <-.
+  - case: return_address_from => // ra.
+    t_xrbindP => ? /eval_JMP_invariant /= hj <-.
+    by move: hj; rewrite mem_write_reg_invariant.
+  - case: return_address_from => // ra; rewrite /eval_PUSH.
+    t_xrbindP => ? ? ? _ ? /mem_write_mem_invariant hm <- /eval_JMP_invariant /= hj <-.
+    by rewrite /= hm; move: hj; rewrite mem_write_reg_invariant.
   - rewrite /eval_POP; t_xrbindP => _ ? _ ? _ <-.
-    by case: decode_label => // ? /eval_JMP_invariant <-.
-  - by rewrite /eval_op /exec_instr_op; t_xrbindP => ? ? ? /mem_write_vals_invariant -> <-.
+    case: decode_label => // ?.
+    by t_xrbindP => ? /eval_JMP_invariant hj <-; rewrite -hj.
+  - by rewrite /eval_op /exec_instr_op; t_xrbindP => ? ? ? /mem_write_vals_invariant hm <-.
   - t_xrbindP => m hm <-.
     have /= [_ hrip hss] := eval_syscall_preserves hm.
     by split.
@@ -585,9 +630,9 @@ Proof.
   by move=> _ [<-].
 Qed.
 
-Lemma fetch_and_eval_invariant (s s': asm_state) :
-  fetch_and_eval s = ok s' →
-  s ≡ s'.
+Lemma fetch_and_eval_invariant (s: asm_state) (r: asm_state * seq observation) :
+  fetch_and_eval s = ok r →
+  s ≡ r.1.
 Proof.
   rewrite /fetch_and_eval.
   by case: onth => // i /eval_instr_invariant.
@@ -598,7 +643,7 @@ Section ITREE.
 
 Context {E E0} {wE : with_Error E E0}.
 
-Definition ifetch_and_eval (s: asm_state) : itree E asm_state :=
+Definition ifetch_and_eval (s: asm_state) : itree E (asm_state * seq observation) :=
   iresult (fetch_and_eval s).
 
 Local Notation continue_loop s := (ret (inl s)).
@@ -610,15 +655,15 @@ Local Open Scope monad_scope.
 Definition iasmsem_body (endpc : funname * nat) (s:asm_state) :=
   if endpc == (s.(asm_f), s.(asm_ip)) then exit_loop s
   else
-    s <- ifetch_and_eval s;;
-    continue_loop s.
+    r <- ifetch_and_eval s;;
+    continue_loop r.1.
 
 Definition iasmsem (endpc : funname * nat) (s:asm_state) :=
   ITree.iter (iasmsem_body endpc) s.
 
 Definition asmsem_body endpc s :=
   if endpc == (asm_f s, asm_ip s) then ok (inr s)
-  else Let s0 := fetch_and_eval s in ok (inl s0).
+  else Let r := fetch_and_eval s in ok (inl r.1).
 
 Fixpoint asmsem_body_n endpc n s :=
   Let ins := asmsem_body endpc s in
@@ -649,7 +694,7 @@ Lemma i_asmsem_body endpc s :
 Proof.
   rewrite /iasmsem_body /ifetch_and_eval /asmsem_body; case: eqP => h /=.
   + reflexivity.
-  case: fetch_and_eval => [s' | ] /=.
+  case: fetch_and_eval => [r | ] /=.
   + rewrite bind_ret_l; reflexivity.
   move=> e; apply bind_throw.
 Qed.

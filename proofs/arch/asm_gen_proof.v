@@ -1441,11 +1441,11 @@ Proof.
   by case: i h1 heqi => ? -[] //= ?? _ [<-].
 Qed.
 
-Lemma eval_jumpP r (xs : asm_state) ls ls' :
+Lemma eval_jumpP r (xs : asm_state) ls ls' (o : seq observation) :
    lom_eqv rip (to_estate ls) xs ->
    eval_jump p r ls = ok ls' ->
    exists2 xs' : asm_state,
-      eval_JMP p' r xs = ok xs' &
+      Let r' := (Let s := eval_JMP p' r xs in ok (s, o)) in ok r'.1 = ok xs' &
       exists2 lc' : lcmd,
         ssrfun.omap lfd_body (get_fundef (lp_funcs p) (lfn ls')) = Some lc' & match_state rip ls' lc' xs'.
 Proof using ok_p'.
@@ -1534,7 +1534,7 @@ Lemma match_state_SysCall_eval fd ls ls' ii sc ac0 ac1 xs :
   linear_sem.eval_instr p li ls = ok ls' ->
   onth (asm_c xs) (asm_ip xs) = Some {| asmi_ii := ii ; asmi_i := SysCall sc |} /\
   exists2 xs',
-    eval_instr p' (SysCall sc) xs = ok xs'
+    Let r := eval_instr p' (SysCall sc) xs in ok r.1 = ok xs'
     & exists2 lc',
         ssrfun.omap lfd_body (get_fundef (lp_funcs p) (lfn ls')) = Some lc'
         & match_state rip ls' lc' xs'.
@@ -1717,7 +1717,7 @@ Lemma imatch_state_step1 endpc' xs ls' i :
   onth (asm_c xs) (asm_ip xs) = Some i →
   (endpc' == (asm_f xs, asm_ip xs)) = false →
   (exists2 xs' : asm_state,
-       eval_instr p' (asmi_i i) xs = ok xs' &
+       Let r := eval_instr p' (asmi_i i) xs in ok r.1 = ok xs' &
        exists2 lc' : lcmd,
          ssrfun.omap lfd_body (get_fundef (lp_funcs p) (lfn ls')) = Some lc' & match_state rip ls' lc' xs') →
   exists2 xs' : asm_state,
@@ -1726,7 +1726,8 @@ Lemma imatch_state_step1 endpc' xs ls' i :
           ssrfun.omap lfd_body (get_fundef (lp_funcs p) (lfn ls')) = Some lc' & match_state rip ls' lc' xs'.
 Proof.
   move=> hnth hend [xs' hev hinv]; exists xs' => //.
-  by rewrite /= /asmsem_body hend /fetch_and_eval hnth hev.
+  rewrite /= /asmsem_body hend /fetch_and_eval hnth.
+  by move: hev; case: eval_instr => //= r [<-].
 Qed.
 
 Lemma istep_AsmOp endpc' fd  ii ac0 ac1 c c' ls s xm xm' :

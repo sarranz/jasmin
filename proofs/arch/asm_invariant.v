@@ -65,7 +65,7 @@ Proof.
     rewrite /iasmsem_body /while.while_body.
     case: ifP => _.
     * cbn; apply lutt_Ret; exact: hI.
-    apply: (lutt_bind (R := fun s' => asmsem_invariant xm s'.(asm_m))).
+    apply: (lutt_bind (R := fun r => asmsem_invariant xm r.1.(asm_m))).
     -- rewrite /ifetch_and_eval.
        case h: (fetch_and_eval xp s) => [s' | e].
        ++ apply lutt_Ret.
