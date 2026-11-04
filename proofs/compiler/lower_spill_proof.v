@@ -20,7 +20,7 @@ Context
   {LC  : LoopCounter}
   {pT  : progT}
   {sCP : semCallParams}
-  (fresh_var_ident : v_kind -> instr_info -> int -> string -> atype -> Ident.ident)
+  (fresh_var_ident : v_kind -> instr_info -> int -> option Ident.ident -> string -> atype -> Ident.ident)
   (spill_to_mmx : var -> bool)
   (p p' : prog) (ev : extra_val_t)
   (spill_prog_ok : spill_prog fresh_var_ident spill_to_mmx p = ok p').

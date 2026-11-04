@@ -1986,7 +1986,7 @@ Context
 
 Context
   (is_move_op : asm_op_t -> bool)
-  (fresh_var_ident  : v_kind -> Uint63.int -> string -> atype -> Ident.ident)
+  (fresh_var_ident  : v_kind -> Uint63.int -> option Ident.ident -> string -> atype -> Ident.ident)
   (pp_sr : sub_region -> pp_error).
 
 Context
@@ -2276,7 +2276,7 @@ Local Lemma Wopn xs t o es: Pi_r (Copn xs t o es).
 Proof.
   move=> table1 rmap1 table2 rmap2 ii c2 /=.
   case: is_protect_ptr_fail => [[[r ?]?]|].
-  + t_xrbindP=> ii' _ -[{}rmap2 i2] halloc <- <- _.
+  + t_xrbindP=> -[{}rmap2 i2] halloc <- <- _.
     move=> [hvars1 hvarsz1 hvarss1].
     rewrite /wf_table_vars remove_binding_lval_vars.
     do 2!split=> //.
@@ -2284,7 +2284,7 @@ Proof.
     + by apply (wfr_VARS_ZONE_alloc_protect_ptr halloc).
     by apply (wfr_VARS_STATUS_alloc_protect_ptr halloc).
   case: is_swap_array.
-  + t_xrbindP=> ii' _ -[{}rmap2 i2] halloc <- <- _.
+  + t_xrbindP=> -[{}rmap2 i2] halloc <- <- _.
     rewrite /wf_table_vars remove_binding_lvals_vars.
     move=> [*]; do 2!split=> //.
     + by apply wft_VARS_remove_binding_lvals.
@@ -3446,7 +3446,7 @@ Proof using P'_globs hshparams hsaparams is_move_opP.
   rewrite /sem_sopn; t_xrbindP=> vs va hes hop hw pmap rsp Slots Addr Writable Align table1 rmap1 table2 rmap2 ii1 c2 hpmap hwf sao /=.
   case heq : is_protect_ptr_fail => [[[r e] msf] | ].
   + have [[ws [len ?]]?? {heq}]:= is_protect_ptr_failP heq; subst o xs es.
-    t_xrbindP=> ii' _ -[{}rmap2 i] hi /=
+    t_xrbindP=> -[{}rmap2 i] hi /=
       <- <- <- {table2 c2} vme m0 s1' hvs hext hsao.
     move: hes => /=; t_xrbindP => ve hve _ vmsf hvmsf <- ?; subst va.
     move: hop; rewrite /exec_sopn /= /sopn_sem /sopn_sem_ /= /se_protect_ptr_fail_sem.
@@ -3455,13 +3455,13 @@ Proof using P'_globs hshparams hsaparams is_move_opP.
     have := alloc_protect_ptrP hwf.(wfsl_no_overflow) hwf.(wfsl_align) hpmap P'_globs  hshparams hvs hve hvmsf _ _ hwr hi.
     move=> /(_ (arr_size ws len)); rewrite /truncate_val /= hwmsf /= ha => -[] // s2' [] hsem hvs2.
     by exists s2', vme; split=> //; rewrite LetK.
-  case: is_swap_arrayP => {heq} [[ws [len heq]] | _]; t_xrbindP=> ii' _.
+  case: is_swap_arrayP => {heq} [[ws [len heq]] | _]; t_xrbindP.
   + subst o => -[{}rmap2 i] halloc /=
       <- <- <- {table2 c2} vme m0 s1' hvs ??.
     have [s2' [hsem hvs2]] := alloc_array_swapP hpmap P' hsaparams ii1 hvs hes hop hw halloc.
     by exists s2', vme; split=> //; rewrite esem1.
   case hdeclassify: is_declassify_array.
-  + t_xrbindP => i ok_i <-{rmap2} <-{table2} <-{c2} vme m0 s1' hvs hext hsao.
+  + t_xrbindP => ii' _ i ok_i <-{rmap2} <-{table2} <-{c2} vme m0 s1' hvs hext hsao.
     case: o hop hdeclassify => // - [] // - [] // ws len hop _.
     case: es hes ok_i => // - [] // arg [] // /=; t_xrbindP => arr ok_arr ? arr_local; subst.
     case => sr status /get_sub_region_statusP[] ok_sr.
@@ -3476,7 +3476,7 @@ Proof using P'_globs hshparams hsaparams is_move_opP.
     case: xs => // /ok_inj<-.
     by eexists _, _; split; first reflexivity; last reflexivity.
   clear hdeclassify.
-  t_xrbindP=> {}table2 ok_table2 es' he [{}rmap2 xs'] ha /=
+  t_xrbindP=> ii' _ {}table2 ok_table2 es' he [{}rmap2 xs'] ha /=
     <- <- <- {c2} vme m0 s1' hvs hext hsao.
   have [s2' /= hw' hvs2] := alloc_lvalsP hwf.(wfsl_no_overflow) hwf.(wfsl_disjoint) hwf.(wfsl_align) hpmap ha hvs (sopn_toutP hop) hw.
   have hsem': esem P' rip [:: MkI ii1 (Copn xs' t o es')] s1' = ok s2'.
@@ -4198,7 +4198,7 @@ Context
 
 Context
   (is_move_op : asm_op_t -> bool)
-  (fresh_var_ident  : v_kind -> Uint63.int -> string -> atype -> Ident.ident)
+  (fresh_var_ident  : v_kind -> Uint63.int -> option Ident.ident -> string -> atype -> Ident.ident)
   (pp_sr : sub_region -> pp_error).
 
 Context

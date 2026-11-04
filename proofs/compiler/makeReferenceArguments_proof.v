@@ -17,7 +17,7 @@ Context
   {eparams : EstateParams syscall_state}
   {spparams : SemPexprParams}
   {siparams : SemInstrParams asm_op syscall_state}
-  (fresh_reg_ptr : instr_info → int → string → atype → Ident.ident).
+  (fresh_reg_ptr : instr_info → int → option Ident.ident → string → atype → Ident.ident).
 
   #[local] Existing Instance indirect_c.
 

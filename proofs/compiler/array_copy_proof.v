@@ -23,10 +23,10 @@ Context
   {pT : progT}
   {sCP : semCallParams}.
 
-Context (fresh_var_ident: v_kind → instr_info → string → atype → Ident.ident).
+Context (fresh_var_ident: v_kind → instr_info → option Ident.ident → string → atype → Ident.ident).
 
-Let fresh_counter fi : Ident.ident := fresh_var_ident Inline (entry_info_of_fun_info fi) "i__copy" aint.
-Let fresh_temporary fi (ws: wsize) : Ident.ident := fresh_var_ident (Reg (Normal, Direct)) (entry_info_of_fun_info fi) "tmp" (aword ws).
+Let fresh_counter fi : Ident.ident := fresh_var_ident Inline (entry_info_of_fun_info fi) None "i__copy" aint.
+Let fresh_temporary fi (ws: wsize) : Ident.ident := fresh_var_ident (Reg (Normal, Direct)) (entry_info_of_fun_info fi) None "tmp" (aword ws).
 
 Context (p1 p2: prog) (ev: extra_val_t).
 

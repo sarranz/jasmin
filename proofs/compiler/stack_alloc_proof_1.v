@@ -4481,7 +4481,7 @@ Qed.
 
 (* TODO: move? *)
 Context
-  (fresh_var_ident : v_kind -> PrimInt63.int -> string -> atype -> Ident.ident)
+  (fresh_var_ident : v_kind -> PrimInt63.int -> option Ident.ident -> string -> atype -> Ident.ident)
   (pp_sr : sub_region -> pp_error).
 
 Local Lemma clone_ty : forall x n, vtype (clone fresh_var_ident x n) = vtype x.
