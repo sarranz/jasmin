@@ -27,6 +27,7 @@
 -R 3rdparty Jasmin
 -R arch Jasmin
 -R compiler Jasmin
+-R ct Jasmin
 -R lang Jasmin
 -R ssrmisc Jasmin
 -R itrees Jasmin
@@ -152,6 +153,7 @@ compiler/x86_params_proof.v
 compiler/x86_stack_zeroization.v
 compiler/x86_stack_zeroization_proof.v
 compiler/x86.v
+ct/constant_time.v
 itrees/it_exec.v
 itrees/rec_facts.v
 itrees/rutt_extras.v
