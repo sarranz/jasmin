@@ -842,6 +842,7 @@ Definition linear_fd (fd: sfundef) :=
     ; lfd_stk_max := sf_stk_max e
     ; lfd_frame_size := frame_size e
     ; lfd_align_args := sf_align_args e
+    ; lfd_writable := sf_writable e
     |}).
 
 End FUN.

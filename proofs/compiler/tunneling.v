@@ -48,6 +48,7 @@ Section LprogSem.
       fd.(lfd_stk_max)
       fd.(lfd_frame_size)
       fd.(lfd_align_args)
+      fd.(lfd_writable)
   .
 
   Definition setfuncs p lf :=

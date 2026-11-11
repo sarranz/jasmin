@@ -2360,8 +2360,14 @@ Definition alloc_fd_aux P p_extra mglob (local_alloc: funname -> stk_alloc_oracl
     f_res := res;
     f_extra := f_extra fd |}.
 
+Definition writable_slots sao (params : seq var_i) : seq var :=
+  [seq s.1.1 | s <- sao.(sao_slots)]
+  ++ [seq v_var xp.2
+     | xp <- zip sao.(sao_params) params & oapp pp_writable false xp.1].
+
 Definition alloc_fd P p_extra mglob (local_alloc: funname -> stk_alloc_oracle_t) fn fd :=
   let: sao := local_alloc fn in
+  let writable := writable_slots sao fd.(f_params) in
   Let fd := alloc_fd_aux P p_extra mglob local_alloc sao fd in
   let f_extra := {|
         sf_align  := sao.(sao_align);
@@ -2373,7 +2379,8 @@ Definition alloc_fd P p_extra mglob (local_alloc: funname -> stk_alloc_oracle_t)
         sf_to_save := sao.(sao_to_save);
         sf_save_stack := sao.(sao_rsp);
         sf_return_address := sao.(sao_return_address);
-        sf_align_args := map (oapp pp_align U8) sao.(sao_params)
+        sf_align_args := map (oapp pp_align U8) sao.(sao_params);
+        sf_writable := writable
       |} in
   ok (swith_extra fd f_extra).
 

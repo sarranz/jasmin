@@ -24,6 +24,7 @@ Definition map_lfundef (f : lcmd -> lcmd) (lfd : lfundef) : lfundef :=
     lfd_stk_max := lfd_stk_max lfd;
     lfd_frame_size := lfd_frame_size lfd;
     lfd_align_args := lfd_align_args lfd;
+    lfd_writable := lfd_writable lfd;
   |}.
 
 Fixpoint max_map

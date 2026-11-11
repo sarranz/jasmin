@@ -688,6 +688,7 @@ Record stk_fun_extra := MkSFun {
   sf_save_stack     : saved_stack;
   sf_return_address : return_address_location;
   sf_align_args     : seq wsize;
+  sf_writable       : seq var;
 }.
 
 Record sprog_extra := {
