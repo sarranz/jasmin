@@ -2528,7 +2528,7 @@ let tt_fundef (arch_info : 'asm P.arch_info) (env0 : 'asm Env.env) loc (pf : S.p
       P.f_args  = List.map L.unloc f_args;
       P.f_body  = body;
       P.f_tyout = List.map P.gty_of_gety fs_tout;
-      P.f_ret_info = { ret_annot; ret_loc };
+      P.f_ret_info = { ret_annot; ret_loc; ret_region = None };
       P.f_ret   = f_ret; } in
 
   check_return_statement ~loc fdef.P.f_name fs_tout

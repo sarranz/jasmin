@@ -429,7 +429,7 @@ Definition compiler_front_end (entries: seq funname) (p: uprog) : cexec sprog :=
       cparams.(region_annot)
       cparams.(is_fine_grained)
       (ap_is_move_op aparams)
-      (fun vk => fresh_var_ident cparams vk dummy_instr_info)
+      (fresh_var_ident cparams)
       (pp_sr cparams)
       (global_static_data_symbol cparams)
       (stack_register_symbol cparams)

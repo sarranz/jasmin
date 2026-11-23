@@ -493,6 +493,7 @@ Module Type FunInfoT <: TAG.
   Parameter entry_info : t -> instr_info.
   Parameter ret_info : t -> instr_info.
   Parameter add_frame_annot : seq (var * (Z * Z)) -> t -> t.
+  Parameter add_ret_annot : ii_slot_info -> t -> t.
 End FunInfoT.
 
 Module FunInfo : FunInfoT.
@@ -501,6 +502,7 @@ Module FunInfo : FunInfoT.
   Definition entry_info (_: t) := dummy_instr_info.
   Definition ret_info (_: t) := dummy_instr_info.
   Definition add_frame_annot (_ : seq (var * (Z * Z))) (fi : t) : t := fi.
+  Definition add_ret_annot (_ : ii_slot_info) (fi : t) : t := fi.
 End FunInfo.
 
 Definition fun_info := FunInfo.t.
@@ -511,6 +513,10 @@ Definition ret_info_of_fun_info (fi: fun_info) : instr_info := FunInfo.ret_info 
 Definition fi_add_frame_annot (slots : seq (var * (Z * Z))) (fi : fun_info) :
     fun_info :=
   FunInfo.add_frame_annot slots fi.
+(* [r] is the region accessed by the return instruction: it annotates
+   [ret_info_of_fun_info]. *)
+Definition fi_add_ret_annot (r : ii_slot_info) (fi : fun_info) : fun_info :=
+  FunInfo.add_ret_annot r fi.
 
 Section ASM_OP.
 

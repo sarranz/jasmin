@@ -40,6 +40,7 @@ Extract Constant expr.fun_info => "FInfo.t".
 Extract Constant expr.entry_info_of_fun_info => "FInfo.entry_info".
 Extract Constant expr.ret_info_of_fun_info => "FInfo.ret_info".
 Extract Constant expr.fi_add_frame_annot => "FInfo.add_stack_frame_annot".
+Extract Constant expr.fi_add_ret_annot => "FInfo.add_ret_annot".
 Extract Constant waes.MixColumns => "(fun _ -> failwith ""MixColumns is not implemented"")".
 Extract Constant waes.InvMixColumns => "(fun _ -> failwith ""InvMixColumns not implemented"")".
 

@@ -907,13 +907,13 @@ Context
   (region_annot : bool)
   (is_fine_grained : var_i -> bool)
   (is_move_op : asm_op_t -> bool)
-  (fresh_var_ident  : v_kind -> Uint63.int -> option Ident.ident -> string -> atype -> Ident.ident)
+  (fresh_var_ident  : v_kind -> instr_info -> Uint63.int -> option Ident.ident -> string -> atype -> Ident.ident)
   (pp_sr : sub_region -> pp_error)
 .
 
 Definition clone (x:var) n :=
   let xn :=
-    fresh_var_ident (Ident.id_kind x.(vname)) n (Some x.(vname)) (Ident.id_name x.(vname)) x.(vtype)
+    fresh_var_ident (Ident.id_kind x.(vname)) dummy_instr_info n (Some x.(vname)) (Ident.id_name x.(vname)) x.(vtype)
   in
   {| vtype := x.(vtype); vname := xn |}.
 
@@ -2150,6 +2150,19 @@ Definition init_stack_layout (mglob : Mvar.t (Z * wsize)) sao :=
 Definition frame_layout (stack : Mvar.t (Z * wsize)) : seq (var * (Z * Z)) :=
   [seq (xi.1, (xi.2.1, size_slot xi.1)) | xi <- Mvar.elements stack].
 
+Definition ret_addr_area (fi : fun_info) (ra : return_address_location) :
+    option (var * Z) :=
+  if ra is RAstack _ _ ofs _ then
+    let ty := aarr U8 (wsize_size Uptr) in
+    Some
+      ( {| vtype := ty
+         ; vname :=
+             fresh_var_ident (Stack Direct) (entry_info_of_fun_info fi) 0 None
+               "ret_addr"%string ty
+        |}
+      , ofs )
+  else None.
+
 Definition add_alloc globals stack (xpk:var * ptr_kind_init) (lrx: Mvar.t ptr_kind * region_map * Sv.t) :=
   let '(locals, rmap, sv) := lrx in
   let '(x, pk) := xpk in
@@ -2306,7 +2319,7 @@ Definition init_params mglob stack disj lmap rmap sao_params params :=
   fmapM2 (stk_ierror_no_var "invalid function info")
     (init_param mglob stack) (disj, lmap, rmap) sao_params params.
 
-Definition fresh_reg := fresh_var_ident (Reg (Normal, Direct)) 0 None.
+Definition fresh_reg := fresh_var_ident (Reg (Normal, Direct)) dummy_instr_info 0 None.
 
 Definition alloc_fd_aux P p_extra mglob (local_alloc: funname -> stk_alloc_oracle_t) sao fd : cexec _ufundef :=
   let vrip := {| vtype := aword Uptr; vname := p_extra.(sp_rip) |} in
@@ -2350,8 +2363,20 @@ Definition alloc_fd_aux P p_extra mglob (local_alloc: funname -> stk_alloc_oracl
     fmapM (alloc_i pmap local_alloc P sao) (table, rmap) fd.(f_body) in
   Let res :=
       check_results pmap rmap paramsi fd.(f_params) sao.(sao_return) fd.(f_res) in
+  let ra_area := ret_addr_area (f_info fd) ra in
+  let fi :=
+    fi_add_frame_annot
+      (frame_layout stack
+         ++ [seq (xo.1, (xo.2, size_slot xo.1)) | xo <- seq_of_opt ra_area])
+      (f_info fd)
+  in
+  let fi :=
+    if (region_annot, ra_area) is (true, Some (x, _)) then
+      fi_add_ret_annot (SIregion x (size_slot x)) fi
+    else fi
+  in
   ok {|
-    f_info := fi_add_frame_annot (frame_layout stack) (f_info fd);
+    f_info := fi;
     f_contract := f_contract fd;
     f_tyin := map2 (fun o ty => if o is Some _ then aword Uptr else ty) sao.(sao_params) fd.(f_tyin);
     f_params := params;

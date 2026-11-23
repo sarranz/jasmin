@@ -42,6 +42,8 @@ type return_info = {
     ret_annot : Annotations.annotations list;
     (* annotation attached to return type *)
     ret_loc : Location.t; (* location of the return statement *)
+    ret_region : Iinfo_types.ii_slot_info option;
+    (* region accessed by the return instruction *)
   }
 
 (* ------------------------------------------------------------------------ *)
@@ -52,7 +54,9 @@ let entry_info (fi: t) : IInfo.t =
   let (fl, _, _, _) = fi in (Location.i_loc0 fl, [])
 
 let ret_info (fi: t) : IInfo.t =
-  let (_, _, _, ri) = fi in (Location.i_loc0 ri.ret_loc, [])
+  let (_, _, _, ri) = fi in
+  IInfo.add_array_annot (Option.to_list ri.ret_region)
+    (Location.i_loc0 ri.ret_loc, [])
 
 let user_annot ((_, fa, _, _) : t) : annotations = fa.f_user_annot
 
@@ -74,3 +78,6 @@ let add_stack_frame_annot
         Annotations.add_stack_frame_annot ~loc:fl slots fa.f_user_annot }
   in
   (fl, fa, cc, ri)
+
+let add_ret_annot (r : Iinfo_types.ii_slot_info) ((fl, fa, cc, ri) : t) : t =
+  (fl, fa, cc, { ri with ret_region = Some r })

@@ -193,7 +193,7 @@ let memory_analysis pp_sr is_fine_grained pp_err ~debug callee_saved_strategy up
         !Glob_options.asm_ct_chk
         is_fine_grained
         Arch.aparams.ap_is_move_op
-        (fun vk -> Conv.fresh_var_ident vk IInfo.dummy)
+        Conv.fresh_var_ident
         pp_sr
         crip
         crsp

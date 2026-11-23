@@ -1986,7 +1986,7 @@ Context
 
 Context
   (is_move_op : asm_op_t -> bool)
-  (fresh_var_ident  : v_kind -> Uint63.int -> option Ident.ident -> string -> atype -> Ident.ident)
+  (fresh_var_ident  : v_kind -> instr_info -> Uint63.int -> option Ident.ident -> string -> atype -> Ident.ident)
   (pp_sr : sub_region -> pp_error).
 
 Context
@@ -4198,7 +4198,7 @@ Context
 
 Context
   (is_move_op : asm_op_t -> bool)
-  (fresh_var_ident  : v_kind -> Uint63.int -> option Ident.ident -> string -> atype -> Ident.ident)
+  (fresh_var_ident  : v_kind -> instr_info -> Uint63.int -> option Ident.ident -> string -> atype -> Ident.ident)
   (pp_sr : sub_region -> pp_error).
 
 Context
