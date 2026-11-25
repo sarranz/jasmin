@@ -169,6 +169,47 @@ module Annots = struct
            |> List.map (access_region ~globals))
 
   let of_body ~globals body : t array = Array.map (of_instr ~globals) body
+
+  (* TODO: only needed while annotations are strings. *)
+  let slot_var (slot : string) : Var0.Var.var =
+    match IInfo.slot_var slot with
+    | Some x -> x
+    | None -> error "no variable for slot %s" slot
+
+  (* TODO: only needed while annotations are strings. *)
+  let slot_info (region : Annotations.region) : Iinfo_types.ii_slot_info =
+    let size = Conv.cz_of_z region.r_size in
+    match Region.parse_array_index region.r_name with
+    | None -> SIregion (slot_var region.r_name, size)
+    | Some (slot, index) -> SIelem (slot_var slot, Conv.cz_of_z index, size)
+
+  (* The annotations as stack allocation gave them, for the Rocq checker
+     (proofs/ct/types.v).
+     TODO: only needed while Rocq cannot read the annotations. *)
+  let instr_annot instr : Types.instr_annot option =
+    let annot = snd instr.asmi_ii in
+    match Annot.has_instantiation_annot annot with
+    | Some instantiation ->
+        Some
+          (Types.AnnotInstantiation
+             (List.map
+                (fun (callee, callers) ->
+                  { Iinfo_types.inst_caller = List.map slot_info callers;
+                    inst_callee = slot_info callee })
+                instantiation))
+    | None ->
+        Option.map
+          (fun slots -> Types.AnnotAccess (List.map slot_info slots))
+          (Annot.has_array_annot annot)
+
+  (* TODO: only needed while Rocq cannot read the annotations. *)
+  let fun_annot f_def : Types.fun_annot =
+    { Types.fa_frame =
+        Annotations.get_stack_frame_annot (FInfo.user_annot f_def.asm_fd_info)
+        |> Option.value ~default:[]
+        |> List.map (fun (slot, (offset, size)) ->
+               (slot_var slot, (Conv.cz_of_z offset, Conv.cz_of_z size)));
+      fa_instrs = List.map instr_annot f_def.asm_fd_body }
 end
 
 module Partition = struct
@@ -543,7 +584,7 @@ module Dataflow = struct
 
   module IS = Set.Make (Stdlib.Int)
 
-  let fixpoint ~step body pre : Env.t option =
+  let fixpoint ~step body pre : Env.t option array =
     let labels = label_map body in
     let exit = Array.length body in
     let envs : Env.t option array = Array.make (exit + 1) None in
@@ -576,7 +617,7 @@ module Dataflow = struct
           in
           List.iter flow next
     done;
-    envs.(exit)
+    envs
 end
 
 let collect_cells arch_cells (layout : MemLayout.t) : string list =
@@ -617,8 +658,10 @@ let callees_first funcs :
   List.rev !acc
 
 
+type signature_hashtbl = (string, signature) Hashtbl.t
+
 type analysis = {
-  signatures : (string, signature) Hashtbl.t;
+  signatures : signature_hashtbl;
   globals : SS.t;
   mutable fresh_var_counter : int;
 }
@@ -1129,11 +1172,213 @@ struct
       | _ -> error "unsupported instruction"
   end
 
+  (* The typing as an oracle for the Rocq checker (proofs/ct/types.v). *)
+  module CTOracle = struct
+    open Arch_utils
+
+    type cell = (Arch.reg, Arch.regx, Arch.xreg, Arch.rflag, Arch.cond) Types.cell
+    type ty = (Arch.reg, Arch.regx, Arch.xreg, Arch.rflag, Arch.cond) Types.ty
+    type env = (Arch.reg, Arch.regx, Arch.xreg, Arch.rflag, Arch.cond) Types.env
+    type fun_oracle =
+      (Arch.reg, Arch.regx, Arch.xreg, Arch.rflag, Arch.cond) Types.fun_oracle
+
+    let register_cells : (string * cell) list =
+      let blocks name mk =
+        List.map
+          (fun (block : Partition.block) ->
+            ( Partition.block_as_cell block,
+              mk (Conv.cz_of_z block.start)
+                (Conv.cz_of_z (Partition.block_size block)) ))
+          (Registers.blocks name)
+      in
+      List.concat_map
+        (fun r -> blocks (reg_name r) (fun ofs size -> Types.CReg (r, ofs, size)))
+        (Arch_decl.registers arch_decl)
+      @ List.concat_map
+          (fun r ->
+            blocks (regx_name r) (fun ofs size -> Types.CRegx (r, ofs, size)))
+          (Arch_decl.registerxs arch_decl)
+      @ List.concat_map
+          (fun r ->
+            blocks (xreg_name r) (fun ofs size -> Types.CXReg (r, ofs, size)))
+          (Arch_decl.xregisters arch_decl)
+      @ List.map (fun f -> (flag_name f, Types.CFlag f)) (Arch_decl.rflags arch_decl)
+
+    let memory_cells (layout : MemLayout.t) : (string * cell) list =
+      SM.fold
+        (fun slot blocks cells ->
+          match IInfo.slot_var slot with
+          | None -> error "no variable for slot %s" slot
+          | Some x ->
+              List.map
+                (fun (block : Partition.block) ->
+                  ( Partition.block_as_cell block,
+                    Types.CMem
+                      (Types.MRegion
+                         ( x,
+                           Conv.cz_of_z block.start,
+                           Conv.cz_of_z (Partition.block_size block) )) ))
+                blocks
+              @ cells)
+        layout []
+
+    (* The cells of a function with layout [layout], by name. *)
+    let cell_table (layout : MemLayout.t) : (string, cell) Hashtbl.t =
+      let table = Hashtbl.create 97 in
+      List.iter
+        (fun (name, cell) -> Hashtbl.replace table name cell)
+        ((unknown_mem_cell, Types.CMem Types.MUnknown)
+         :: (global_mem_region, Types.CMem Types.MGlobal)
+         :: register_cells
+         @ memory_cells layout);
+      table
+
+    let cell cells (name : string) : cell =
+      match Hashtbl.find_opt cells name with
+      | Some cell -> cell
+      | None -> error "no oracle cell for %s" name
+
+    (* Type variables are strings here and variables in Rocq. *)
+    let type_variables : (string, Prog.var) Hashtbl.t = Hashtbl.create 97
+
+    let type_variable (name : string) : Prog.var =
+      match Hashtbl.find_opt type_variables name with
+      | Some x -> x
+      | None ->
+          let x = Prog.V.mk name Const (Bty Int) Location._dummy [] in
+          Hashtbl.add type_variables name x;
+          x
+
+    let level : Level.t -> Types.coq_Level = function
+      | Level.Public -> Types.Public
+      | Level.Secret -> Types.Secret
+      | Level.Poly vars ->
+          Types.Poly
+            (Conv.csv_of_sv
+               (SS.fold (fun v xs -> Prog.Sv.add (type_variable v) xs) vars
+                  Prog.Sv.empty))
+
+    (* Envs repeat the same levels at every index: share their conversion. *)
+    let level_types : (Level.t, ty) Hashtbl.t = Hashtbl.create 97
+
+    let level_type (l : Level.t) : ty =
+      match Hashtbl.find_opt level_types l with
+      | Some t -> t
+      | None ->
+          let t = Types.TyLvl (level l) in
+          Hashtbl.add level_types l t;
+          t
+
+    (* TODO: this takes the return address to be in the same cells from entry
+       to return, which holds when the CALL pushes it (x86). After a JAL it
+       arrives in a register, and the function may save it on the stack and
+       overwrite the register with its own calls: the cells depend on the
+       index. *)
+    let ret_addr_cells body (accesses : MemoryAccess.t array) : SS.t =
+      Array.mapi
+        (fun i instr ->
+          match instr.asmi_i with
+          | POPPC -> accesses.(i).MemoryAccess.ac_cells
+          | _ -> [])
+        body
+      |> Array.to_list |> List.concat |> SS.of_list
+
+    (* The inference gives the cells of [ret_addr] a level; here they hold
+       [ret_addr_ty]. *)
+    let env cells ~(ret_addr : SS.t) ~(ret_addr_ty : ty) (e : Env.t) : env =
+      List.map
+        (fun (name, l) ->
+          ( cell cells name,
+            if SS.mem name ret_addr then ret_addr_ty else level_type l ))
+        (SM.bindings e)
+
+    (* [code(post)], or Secret for a function that never returns. In [post]
+       the return address is popped. *)
+    let ret_addr_ty cells ~(ret_addr : SS.t) (post : Env.t option) : ty =
+      match post with
+      | Some post ->
+          Types.TyCode
+            ([], env cells ~ret_addr ~ret_addr_ty:(Types.TyLvl Types.Secret) post)
+      | None -> Types.TyLvl Types.Secret
+
+    (* What an export function guarantees at the end of its body: anything, if
+       it never gets there. *)
+    let export_post (s : signature) : Env.t =
+      match s.post with
+      | Some post -> post
+      | None -> Env.map (fun _ -> Level.Public) s.pre
+
+    let type_variables_of ~(ret_addr : SS.t) (e : Env.t) : Var0.Var.var list =
+      SM.fold
+        (fun name l vars ->
+          match l with
+          | Level.Poly vs when not (SS.mem name ret_addr) -> SS.union vs vars
+          | Level.Poly _ | Level.Public | Level.Secret -> vars)
+        e SS.empty
+      |> SS.elements
+      |> List.map (fun v -> Conv.cvar_of_var (type_variable v))
+
+    let substitution (sigma : Level.t SM.t) : Types.coq_Level Var0.Mvar.t =
+      SM.fold
+        (fun v l m ->
+          Var0.Mvar.set m (Obj.magic (Conv.cvar_of_var (type_variable v))) (level l))
+        sigma Var0.Mvar.empty
+
+    (* Linearization puts the return label right after the call. *)
+    let return_label body i : Label.label =
+      let next =
+        if i + 1 < Array.length body then Some body.(i + 1).asmi_i else None
+      in
+      match next with
+      | Some (LABEL (_, lbl)) -> lbl
+      | Some _ | None -> error "call without a return label"
+
+    (* The levels the type variables of the callee of the CALL at [i] stand
+       for, with the label the call returns to. An unreachable call has
+       none. *)
+    let call_tausf (callees_signatures : signature_hashtbl) body
+        (accesses : MemoryAccess.t array) (envs : Env.t option array) i instr :
+        (Label.label * Types.coq_Level Var0.Mvar.t) option =
+      match instr.asmi_i, envs.(i) with
+      | CALL (fn, _), Some caller ->
+          Option.map
+            (fun callee ->
+              ( return_label body i,
+                substitution
+                  (Calls.infer_type_substitution (PublicVars.create ()) caller
+                     callee accesses.(i).ac_bindings) ))
+            (Hashtbl.find_opt callees_signatures fn.CoreIdent.fn_name)
+      | _ -> None
+
+    (* [envs] has one env per instruction of [body], normalized like [s]. *)
+    let of_fundef (callees_signatures : signature_hashtbl)
+        (s : signature) ~(export : bool) body accesses
+        (envs : Env.t option array) : fun_oracle =
+      let cells = cell_table s.layout in
+      let ret_addr = ret_addr_cells body accesses in
+      let env = env cells ~ret_addr ~ret_addr_ty:(ret_addr_ty cells ~ret_addr s.post) in
+      let label_env i instr =
+        match instr.asmi_i, envs.(i) with
+        | LABEL (_, lbl), Some e -> Some (lbl, env e)
+        | _ -> None
+      in
+      let vars = type_variables_of ~ret_addr s.pre in
+      { Types.fo_sig =
+          (if export then
+             Types.SigExport (vars, env s.pre, env (export_post s))
+           else Types.SigSubroutine (vars, env s.pre));
+        fo_labels = List.filter_map Fun.id (Array.to_list (Array.mapi label_env body));
+        fo_tausf =
+          List.filter_map Fun.id
+            (Array.to_list
+               (Array.mapi (call_tausf callees_signatures body accesses envs) body)) }
+  end
+
   let arch_cells : arch_cells =
     let names = List.concat_map Registers.whole Arch_utils.arch_names in
     { names; set = SS.of_list names }
 
-  let ty_fundef analysis (f_name, f_def) : signature option =
+  let ty_fundef analysis (f_name, f_def) : CTOracle.fun_oracle =
     let name = f_name.CoreIdent.fn_name in
     let body = Array.of_list f_def.asm_fd_body in
     let annots = Annots.of_body ~globals:analysis.globals body in
@@ -1149,35 +1394,48 @@ struct
       Instruction.step name labels ~exit accesses public_vars env i instr
         analysis.signatures
     in
-    let post = Dataflow.fixpoint ~step body pre in
+    let envs =
+      Array.map
+        (Option.map (PublicVars.apply public_vars))
+        (Dataflow.fixpoint ~step body pre)
+    in
+    let exit = Array.length body in
     let f_sig =
-      { layout;
-        pre = PublicVars.apply public_vars pre;
-        post = Option.map (PublicVars.apply public_vars) post }
+      { layout; pre = PublicVars.apply public_vars pre; post = envs.(exit) }
     in
     Hashtbl.replace analysis.signatures name f_sig;
-    Some f_sig
+    CTOracle.of_fundef analysis.signatures f_sig
+      ~export:f_def.asm_fd_export body accesses (Array.sub envs 0 exit)
 
-  let signatures () : analysis * (Format.formatter -> unit) list =
+  let signatures () :
+      analysis
+      * (Arch.reg, Arch.regx, Arch.xreg, Arch.rflag, Arch.cond) Types.prog_oracle
+      * (Format.formatter -> unit) list =
     let globals =
       List.fold_left
         (fun globals ((x, _), _) -> SS.add (IInfo.slot_name x) globals)
         SS.empty Program.prog.asm_glob_names
     in
     let analysis = create ~globals () in
+    let oracle = ref [] in
     let errors = ref [] in
     let in_function (name : CoreIdent.funname) msg fmt : unit =
       Format.fprintf fmt "@[<v>in function %s:@,%t@]" name.CoreIdent.fn_name msg
     in
     List.iter
       (fun ((name : CoreIdent.funname), def) ->
-        try ignore (ty_fundef analysis (name, def))
+        try oracle := (name, ty_fundef analysis (name, def)) :: !oracle
         with CtTypeError msg -> errors := in_function name msg :: !errors)
       (callees_first Program.prog.asm_funcs);
-    (analysis, List.rev !errors)
+    (analysis, List.rev !oracle, List.rev !errors)
+
+  let annotations () : Types.prog_annot =
+    List.map
+      (fun (name, def) -> (name, Annots.fun_annot def))
+      Program.prog.asm_funcs
 
   let chk () : unit =
-    let analysis, errors = signatures () in
+    let analysis, _oracle, errors = signatures () in
     let results =
       List.map
         (fun (name, _) ->

@@ -6,12 +6,20 @@ let with_location (l, _) = (l, [])
 let is_inline (_, annot) = Annotations.has_symbol "inline" annot
 let var_info_of_ii (l, _) = Location.(l.base_loc)
 
+(* TODO: this table only recovers the variable that [add_array_annot] loses
+   when it flattens a region into a string. It goes away if the instruction
+   info keeps the regions typed ([ii_slot_info]) and only printing makes
+   strings. *)
+let slot_vars : (string, Var0.Var.var) Hashtbl.t = Hashtbl.create 17
+
+let slot_var (name : string) : Var0.Var.var option =
+  Hashtbl.find_opt slot_vars name
+
 let slot_name : Var0.Var.var -> string =
   (* Short display names for slot variables: a variable is printed as its
      source name when possible; distinct variables sharing a source name get
      [name.1], [name.2], ... in order of first appearance. *)
   let slot_name_tbl : (string, string) Hashtbl.t = Hashtbl.create 17 in
-  let seen_slot_names : (string, unit) Hashtbl.t = Hashtbl.create 17 in
   fun x ->
     let name = x.Var0.Var.vname in
     let key = CoreIdent.string_of_uid name.v_id in
@@ -22,10 +30,10 @@ let slot_name : Var0.Var.var -> string =
           if i = 0 then name.v_name
           else Format.sprintf "%s.%d" name.v_name i
         in
-        if Hashtbl.mem seen_slot_names cand then fresh (i + 1) else cand
+        if Hashtbl.mem slot_vars cand then fresh (i + 1) else cand
       in
       let s = fresh 0 in
-      Hashtbl.add seen_slot_names s ();
+      Hashtbl.add slot_vars s x;
       Hashtbl.add slot_name_tbl key s;
       s
 

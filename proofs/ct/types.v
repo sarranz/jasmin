@@ -2,9 +2,8 @@ From HB Require Import structures.
 From mathcomp Require Import ssreflect ssrfun ssrbool eqtype seq.
 From mathcomp Require Import word_ssrZ.
 From Coq Require Import ZArith.
-Require Import xseq utils var arch_decl.
+Require Import xseq utils var label iinfo_types arch_decl.
 
-(* -------------------------------------------------------------------- *)
 (** * Security levels *)
 
 Variant Level := Public | Poly (s : Sv.t) | Secret.
@@ -23,7 +22,6 @@ Definition lvl_le (a b : Level) : bool :=
   | _, _ => false
   end.
 
-(* -------------------------------------------------------------------- *)
 (** * Cells *)
 
 Variant mem_cell :=
@@ -80,7 +78,6 @@ Qed.
 
 HB.instance Definition _ := hasDecEq.Build cell cell_eq_axiom.
 
-(* -------------------------------------------------------------------- *)
 (** * Types and contexts *)
 
 Inductive ty :=
@@ -95,7 +92,6 @@ Definition is_public (t : ty) : bool :=
 (* A code type is below Secret. *)
 Definition ty_lvl (t : ty) : Level := if t is TyLvl l then l else Secret.
 
-(* -------------------------------------------------------------------- *)
 (** * Subtyping *)
 
 Definition ty_le_lvl (t u : ty) : bool :=
@@ -125,5 +121,45 @@ with ty_ge (t u : ty) {struct t} : bool :=
 
 Definition env_le (E E' : env) : bool :=
   ty_le (TyCode [::] E') (TyCode [::] E).
+
+
+(** * Signatures
+
+   - [SigSubroutine xs Γ] is [∀xs. code(Γ)], the signature of a function that
+     ends with a return instruction. The post is in Γ(ret_addr)
+   - [SigExport xs Γpre Γpost] is [∀xs. (code(Γpre), code(Γpost))], the
+     signature of an export function. *)
+
+Variant signature :=
+  | SigSubroutine (vs : seq var) (g : env)
+  | SigExport (vs : seq var) (pre post : env).
+
+(** * Annotations
+
+   TODO: for now annotations are in the function info and the instruction info,
+   which are not visible for the Rocq side, so OCaml reads them and hands them over. *)
+
+Variant instr_annot :=
+  | AnnotAccess of ii_mem_annot
+  | AnnotInstantiation of ii_inst_annot.
+
+Record fun_annot := {
+  fa_frame  : seq (var * (Z * Z)); (* seq (stack_slot * (offset * size)) *)
+  fa_instrs : seq (option instr_annot);
+}.
+
+Definition prog_annot := seq (funname * fun_annot).
+
+(** * Oracle. *)
+
+Record fun_oracle := {
+  fo_sig    : signature;
+  fo_labels : seq (label * env); (* the env at each reachable label *)
+  fo_tausf  : seq (label * Mvar.t Level);
+    (* for each call to a function f, the types tau_f on which the function
+       signature is instantiated with Sig(f)[tau_f] *)
+}.
+
+Definition prog_oracle := seq (funname * fun_oracle).
 
 End CT_TYPES.
