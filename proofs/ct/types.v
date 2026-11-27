@@ -2,7 +2,7 @@ From HB Require Import structures.
 From mathcomp Require Import ssreflect ssrfun ssrbool eqtype seq.
 From mathcomp Require Import word_ssrZ.
 From Coq Require Import ZArith.
-Require Import xseq utils var label iinfo_types arch_decl.
+Require Import xseq utils var label iinfo_types.
 
 (** * Security levels *)
 
@@ -24,55 +24,56 @@ Definition lvl_le (a b : Level) : bool :=
 
 (** * Cells *)
 
+(* The bytes [b_offset, b_offset + b_size) of a variable. *)
+Record block := { b_var : var; b_offset : Z; b_size : Z }.
+
+Definition block_beq (b1 b2 : block) : bool :=
+  [&& b_var b1 == b_var b2, b_offset b1 == b_offset b2 & b_size b1 == b_size b2].
+
+Lemma block_eq_axiom : Equality.axiom block_beq.
+Proof.
+  case=> [x1 o1 s1] [x2 o2 s2]; rewrite /block_beq /=.
+  by apply: (iffP and3P) => [[/eqP -> /eqP -> /eqP ->] | [-> -> ->]].
+Qed.
+
+HB.instance Definition _ := hasDecEq.Build block block_eq_axiom.
+
 Variant mem_cell :=
-  | MRegion (m : var) (offset size : Z)
+  | MSlot (b : block)
   | MUnknown
   | MGlobal.
 
-Definition mem_cell_beq (c1 c2 : mem_cell) : bool :=
-  match c1, c2 with
-  | MRegion m1 o1 s1, MRegion m2 o2 s2 => [&& m1 == m2, o1 == o2 & s1 == s2]
+Definition mem_cell_beq (m1 m2 : mem_cell) : bool :=
+  match m1, m2 with
+  | MSlot b1, MSlot b2 => b1 == b2
   | MUnknown, MUnknown | MGlobal, MGlobal => true
   | _, _ => false
   end.
 
 Lemma mem_cell_eq_axiom : Equality.axiom mem_cell_beq.
 Proof.
-  case=> [m1 o1 s1||] [m2 o2 s2||] /=; try by constructor.
-  by apply: (iffP and3P) => [[/eqP -> /eqP -> /eqP ->] | [-> -> ->]] //;
-    rewrite !eqxx.
+  case=> [b1||] [b2||] /=; try by constructor.
+  by apply: (iffP eqP) => [-> | []].
 Qed.
 
 HB.instance Definition _ := hasDecEq.Build mem_cell mem_cell_eq_axiom.
 
-Section CT_TYPES.
-
-Context {reg regx xreg rflag cond: Type}
-        `{arch : arch_decl reg regx xreg rflag cond}.
-
+(* The variable of a [CReg] block is the one the architecture gives to a
+   register or to a flag. *)
 Variant cell :=
-  | CReg (r : reg_t) (offset size : Z)
-  | CRegx (rx : regx_t) (offset size : Z)
-  | CXReg (xr : xreg_t) (offset size : Z)
-  | CFlag (f : rflag_t)
+  | CReg (b : block)
   | CMem (m : mem_cell).
 
 Definition cell_beq (c1 c2 : cell) : bool :=
   match c1, c2 with
-  | CReg r1 o1 s1, CReg r2 o2 s2 => [&& r1 == r2 ::>, o1 == o2 & s1 == s2]
-  | CRegx rx1 o1 s1, CRegx rx2 o2 s2 => [&& rx1 == rx2 ::>, o1 == o2 & s1 == s2]
-  | CXReg xr1 o1 s1, CXReg xr2 o2 s2 => [&& xr1 == xr2 ::>, o1 == o2 & s1 == s2]
-  | CFlag f1, CFlag f2 => (f1 == f2 ::>)
+  | CReg b1, CReg b2 => b1 == b2
   | CMem m1, CMem m2 => m1 == m2
   | _, _ => false
   end.
 
 Lemma cell_eq_axiom : Equality.axiom cell_beq.
 Proof.
-  case=> [r1 o1 s1|r1 o1 s1|r1 o1 s1|f1|m1] [r2 o2 s2|r2 o2 s2|r2 o2 s2|f2|m2] /=;
-    try by constructor.
-  1-3: by apply: (iffP and3P) => [[/eqP -> /eqP -> /eqP ->] | [-> -> ->]] //;
-    rewrite !eqxx.
+  case=> [b1|m1] [b2|m2] /=; try by constructor.
   all: by apply: (iffP eqP) => [-> | []].
 Qed.
 
@@ -161,5 +162,3 @@ Record fun_oracle := {
 }.
 
 Definition prog_oracle := seq (funname * fun_oracle).
-
-End CT_TYPES.

@@ -59,6 +59,10 @@ module type Arch = sig
   val asmOp      : extended_op_gen Sopn.asmOp
   val asmOp_sopn : extended_op_gen Sopn.sopn Sopn.asmOp
 
+  val var_of_reg  : reg -> var
+  val var_of_regx : regx -> var
+  val var_of_xreg : xreg -> var
+  val var_of_flag : rflag -> var
   val reg_vars  : var list
   val regx_vars : var list
   val xreg_vars : var list

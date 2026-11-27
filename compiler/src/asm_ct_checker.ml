@@ -47,44 +47,104 @@ exception CtTypeError of (Format.formatter -> unit)
 let error fmt =
   Format.kdprintf (fun msg -> raise (CtTypeError msg)) fmt
 
-(* Cell standing for memory accesses that carry no array annotation: we
-   dont know which region is accessed, but we interpret it as disjoint from
-   every other region. *)
-let unknown_mem_cell = "%unknown_mem"
+module Cell = struct
+  (* The bytes [start, limit) of a location: a register or a flag, as the
+     variable the architecture gives it, or a memory slot. *)
+  type block = {
+    location : Prog.var;
+    start : Z.t;
+    limit : Z.t;
+    full : bool; (* the block covers its whole location *)
+  }
 
-(* Abstract region standing for global data: we assume globals are read-only
-   and public. A callee region instantiated with a global is bound to it. *)
-let global_mem_region = "%global"
+  type memory =
+    | Slot of block
+    (* Memory accesses that carry no array annotation: we dont know which
+       region is accessed, but we interpret it as disjoint from every other
+       region. *)
+    | Unknown
+    (* Global data: we assume globals are read-only and public. A callee
+       region instantiated with a global is bound to it. *)
+    | Global
+
+  type t = Register of block | Memory of memory
+
+  let of_register (block : block) : t = Register block
+  let of_slot (block : block) : t = Memory (Slot block)
+
+  let compare_block (first : block) (second : block) : int =
+    let c = Prog.V.compare first.location second.location in
+    if c <> 0 then c
+    else
+      let c = Z.compare first.start second.start in
+      if c <> 0 then c else Z.compare first.limit second.limit
+
+  let compare (first : t) (second : t) : int =
+    match (first, second) with
+    | Register a, Register b | Memory (Slot a), Memory (Slot b) ->
+        compare_block a b
+    | Register _, Memory _ -> -1
+    | Memory _, Register _ -> 1
+    | Memory (Slot _), Memory (Unknown | Global) -> -1
+    | Memory (Unknown | Global), Memory (Slot _) -> 1
+    | Memory Unknown, Memory Unknown | Memory Global, Memory Global -> 0
+    | Memory Unknown, Memory Global -> -1
+    | Memory Global, Memory Unknown -> 1
+
+  let equal (first : t) (second : t) : bool = compare first second = 0
+
+  let block_name (location : string) (block : block) : string =
+    if block.full then location
+    else
+      Printf.sprintf "%s[%s..%s)" location (Z.to_string block.start)
+        (Z.to_string block.limit)
+
+  let name : t -> string = function
+    | Register block -> block_name block.location.CoreIdent.v_name block
+    | Memory (Slot block) ->
+        block_name (IInfo.slot_name (Conv.cvar_of_var block.location)) block
+    | Memory Unknown -> "%unknown_mem"
+    | Memory Global -> "%global"
+
+  let by_name (cells : t list) : t list =
+    cells
+    |> List.map (fun cell -> (name cell, cell))
+    |> List.sort (fun (first, _) (second, _) -> String.compare first second)
+    |> List.map snd
+end
+
+module CS = Set.Make (Cell)
+module CM = Map.Make (Cell)
 
 module Env = struct
-  type t = Level.t SM.t
+  type t = Level.t CM.t
 
-  let empty : t = SM.empty
+  let empty : t = CM.empty
 
-  let get (env : t) (cell : string) : Level.t =
-    match SM.find_opt cell env with
+  let get (env : t) (cell : Cell.t) : Level.t =
+    match CM.find_opt cell env with
     | Some level -> level
-    | None -> error "unknown slot: %s" cell
+    | None -> error "unknown slot: %s" (Cell.name cell)
 
-  let set (env : t) (cell : string) (level : Level.t) : t =
-    SM.add cell level env
+  let set (env : t) (cell : Cell.t) (level : Level.t) : t =
+    CM.add cell level env
 
   (* A weak update: the cell may keep what it held. *)
-  let weaken (env : t) (cell : string) (level : Level.t) : t =
+  let weaken (env : t) (cell : Cell.t) (level : Level.t) : t =
     set env cell (Level.join (get env cell) level)
 
-  let keys (env : t) : string list = List.map fst (SM.bindings env)
+  let keys (env : t) : Cell.t list = List.map fst (CM.bindings env)
 
-  let map (f : Level.t -> Level.t) (env : t) : t = SM.map f env
+  let map (f : Level.t -> Level.t) (env : t) : t = CM.map f env
 
   let join (first : t) (second : t) : t =
-    SM.union (fun _ first second -> Some (Level.join first second)) first second
+    CM.union (fun _ first second -> Some (Level.join first second)) first second
 
   let le (first : t) (second : t) : bool =
-    SM.for_all
+    CM.for_all
       (fun cell level ->
         Level.le level
-          (Option.value ~default:Level.Public (SM.find_opt cell second)))
+          (Option.value ~default:Level.Public (CM.find_opt cell second)))
       first
 end
 
@@ -93,10 +153,10 @@ module PublicVars = struct
 
   let create () : t = ref SS.empty
 
-  let use (public_vars : t) (env : Env.t) (cell : string) : unit =
+  let use (public_vars : t) (env : Env.t) (cell : Cell.t) : unit =
     match Env.get env cell with
     | Level.Public -> ()
-    | Level.Secret -> error "leak: secret value in %s leaked" cell
+    | Level.Secret -> error "leak: secret value in %s leaked" (Cell.name cell)
     | Level.Poly variables -> public_vars := SS.union variables !public_vars
 
   let apply (public_vars : t) (env : Env.t) : Env.t =
@@ -104,12 +164,18 @@ module PublicVars = struct
 end
 
 module Region = struct
-  type t = { mem_slot : string; offset : Z.t; size : Z.t }
+  type t = {
+    mem_slot : Prog.var;
+    offset : Z.t;
+    size : Z.t;
+    global : bool; (* [mem_slot] is a global variable, see [Cell.Global] *)
+  }
 
   let limit (region : t) : Z.t = Z.add region.offset region.size
 
-  let is_global (region : t) : bool = region.mem_slot = global_mem_region
+  let is_global (region : t) : bool = region.global
 
+  (* TODO: only needed while annotations are strings. *)
   let parse_array_index (name : string) : (string * Z.t) option =
     let name_length = String.length name in
     if name_length = 0 || name.[name_length - 1] <> ']' then None
@@ -124,20 +190,32 @@ module Region = struct
           | index -> Some (String.sub name 0 bracket_idx, index)
           | exception _ -> None)
 
+  (* TODO: only needed while annotations are strings. *)
+  let slot_var (slot : string) : Var0.Var.var =
+    match IInfo.slot_var slot with
+    | Some x -> x
+    | None -> error "no variable for slot %s" slot
+
   let of_annot (annot_region : Annotations.region) : t =
     let name = annot_region.Annotations.r_name in
     let size = annot_region.Annotations.r_size in
+    let region slot offset =
+      { mem_slot = Conv.var_of_cvar (slot_var slot);
+        offset;
+        size;
+        global = false }
+    in
     match parse_array_index name with
-    | None -> { mem_slot = name; offset = Z.zero; size }
-    | Some (mem_slot, element_index) ->
-        { mem_slot; offset = Z.mul element_index size; size }
+    | None -> region name Z.zero
+    | Some (slot, element_index) -> region slot (Z.mul element_index size)
 
   let translation (callee : t) (caller : t) : (t -> t) option =
     if Z.equal caller.size callee.size then
-      Some (fun callee_subreg -> {
-        mem_slot = caller.mem_slot;
-        offset = Z.add caller.offset (Z.sub callee_subreg.offset callee.offset);
-        size = callee_subreg.size })
+      Some (fun callee_subreg ->
+        { caller with
+          offset =
+            Z.add caller.offset (Z.sub callee_subreg.offset callee.offset);
+          size = callee_subreg.size })
     else None
 end
 
@@ -146,11 +224,10 @@ module Annots = struct
     | Access of Region.t list
     | Call of { callee : string; inst : (Region.t * Region.t list) list }
 
-  let access_region ~globals annot : Region.t =
+  let access_region ~(globals : Prog.Sv.t) annot : Region.t =
     let region = Region.of_annot annot in
-    if SS.mem region.mem_slot globals then
-      { region with mem_slot = global_mem_region }
-    else region
+    let global = Prog.Sv.mem region.mem_slot globals in
+    { region with global }
 
   let of_instr ~globals instr : t =
     match instr.asmi_i with
@@ -171,17 +248,12 @@ module Annots = struct
   let of_body ~globals body : t array = Array.map (of_instr ~globals) body
 
   (* TODO: only needed while annotations are strings. *)
-  let slot_var (slot : string) : Var0.Var.var =
-    match IInfo.slot_var slot with
-    | Some x -> x
-    | None -> error "no variable for slot %s" slot
-
-  (* TODO: only needed while annotations are strings. *)
   let slot_info (region : Annotations.region) : Iinfo_types.ii_slot_info =
     let size = Conv.cz_of_z region.r_size in
     match Region.parse_array_index region.r_name with
-    | None -> SIregion (slot_var region.r_name, size)
-    | Some (slot, index) -> SIelem (slot_var slot, Conv.cz_of_z index, size)
+    | None -> SIregion (Region.slot_var region.r_name, size)
+    | Some (slot, index) ->
+        SIelem (Region.slot_var slot, Conv.cz_of_z index, size)
 
   (* The annotations as stack allocation gave them, for the Rocq checker
      (proofs/ct/types.v).
@@ -208,33 +280,19 @@ module Annots = struct
         Annotations.get_stack_frame_annot (FInfo.user_annot f_def.asm_fd_info)
         |> Option.value ~default:[]
         |> List.map (fun (slot, (offset, size)) ->
-               (slot_var slot, (Conv.cz_of_z offset, Conv.cz_of_z size)));
+               ( Region.slot_var slot,
+                 (Conv.cz_of_z offset, Conv.cz_of_z size) ));
       fa_instrs = List.map instr_annot f_def.asm_fd_body }
 end
 
 module Partition = struct
-  type block = {
-    location : string;
-    start : Z.t;
-    limit : Z.t;
-    full : bool; (* the block covers its whole location *)
-  }
+  let block_size (block : Cell.block) : Z.t = Z.sub block.limit block.start
 
-  let block_size (block : block) : Z.t = Z.sub block.limit block.start
-
-  let blocks_size (blocks : block list) : Z.t =
+  let blocks_size (blocks : Cell.block list) : Z.t =
     List.fold_left (fun acc block -> Z.add acc (block_size block)) Z.zero blocks
 
-  let block_as_cell (block : block) : string =
-    if block.full then block.location
-    else
-      Printf.sprintf "%s[%s..%s)" block.location (Z.to_string block.start)
-        (Z.to_string block.limit)
-
-  let blocks_as_cells (blocks : block list) : string list =
-    List.map block_as_cell blocks
-
-  let blocks_of_offsets (location : string) (offsets : Z.t list) : block list =
+  let blocks_of_offsets (location : Prog.var) (offsets : Z.t list) :
+      Cell.block list =
     (* [offsets] must be sorted and contain the boundaries of the blocks. *)
 
     let rec consecutive_pairs = function
@@ -242,36 +300,36 @@ module Partition = struct
       | _ -> []
     in
     match consecutive_pairs offsets with
-    | [ (start, limit) ] -> [ { location; start; limit; full = true } ]
+    | [ (start, limit) ] -> [ { Cell.location; start; limit; full = true } ]
     | ranges ->
         List.map
-          (fun (start, limit) -> { location; start; limit; full = false })
+          (fun (start, limit) -> { Cell.location; start; limit; full = false })
           ranges
 
-  let block_overlaps ~(start : Z.t) ~(limit : Z.t) (block : block) : bool =
+  let block_overlaps ~(start : Z.t) ~(limit : Z.t) (block : Cell.block) : bool =
     Z.lt block.start limit && Z.lt start block.limit
 
-  let block_within ~(start : Z.t) ~(limit : Z.t) (block : block) : bool =
+  let block_within ~(start : Z.t) ~(limit : Z.t) (block : Cell.block) : bool =
     Z.leq start block.start && Z.leq block.limit limit
 
   module OffsetSet = Set.Make (Z)
 
   (* The offsets at which each location is cut: the bounds of the ranges of
      it that are accessed. *)
-  type boundaries = OffsetSet.t SM.t
+  type boundaries = OffsetSet.t Prog.Mv.t
 
-  let cut (boundaries : boundaries) ~(location : string) ~(start : Z.t)
+  let cut (boundaries : boundaries) ~(location : Prog.var) ~(start : Z.t)
       ~(limit : Z.t) : boundaries =
-    SM.update location
+    Prog.Mv.modify_opt location
       (fun offsets ->
         let offsets = Option.value ~default:OffsetSet.empty offsets in
         Some (OffsetSet.add start (OffsetSet.add limit offsets)))
       boundaries
 
-  type t = block list SM.t
+  type t = Cell.block list Prog.Mv.t
 
   let of_boundaries (boundaries : boundaries) : t =
-    SM.mapi
+    Prog.Mv.mapi
       (fun location offsets ->
         blocks_of_offsets location (OffsetSet.elements offsets))
       boundaries
@@ -281,8 +339,8 @@ module MemLayout = struct
   type t = Partition.t
 
   let overlapping_blocks (layout : t) (region : Region.t) :
-      Partition.block list =
-    match SM.find_opt region.mem_slot layout with
+      Cell.block list =
+    match Prog.Mv.find_opt region.mem_slot layout with
     | None -> []
     | Some blocks ->
         List.filter
@@ -291,42 +349,46 @@ module MemLayout = struct
           blocks
 
   let blocks_of_regions (layout : t) (regions : Region.t list) :
-      Partition.block list =
+      Cell.block list =
     match regions with
     | [] -> []
     | _ ->
-        let seen = Hashtbl.create 17 in
-        let is_new (block : Partition.block) =
-          if Hashtbl.mem seen (Partition.block_as_cell block) then false
+        let seen = ref CS.empty in
+        let is_new (block : Cell.block) =
+          let cell = Cell.of_slot block in
+          if CS.mem cell !seen then false
           else begin
-            Hashtbl.add seen (Partition.block_as_cell block) (); true
+            seen := CS.add cell !seen; true
           end
         in
         regions
         |> List.concat_map (overlapping_blocks layout)
         |> List.filter is_new
 
-  let slots (layout : t) : string list =
+  let slots (layout : t) : Cell.t list =
     layout
-    |> SM.bindings
-    |> List.concat_map (fun (_, blocks) -> Partition.blocks_as_cells blocks)
-    |> List.sort_uniq String.compare
+    |> Prog.Mv.bindings
+    |> List.concat_map (fun (_, blocks) -> List.map Cell.of_slot blocks)
+    |> Cell.by_name
 
-  let stack_frame_cells (layout : t) f_def : SS.t =
+  let stack_frame_cells (layout : t) f_def : CS.t =
+    let blocks slot =
+      Option.bind (IInfo.slot_var slot) (fun x ->
+          Prog.Mv.find_opt (Conv.var_of_cvar x) layout)
+      |> Option.value ~default:[]
+    in
     match
       Annotations.get_stack_frame_annot (FInfo.user_annot f_def.asm_fd_info)
     with
-    | None -> SS.empty
+    | None -> CS.empty
     | Some stack_frame ->
         List.concat_map
-          (fun (mem_slot, _) ->
-            Partition.blocks_as_cells
-              (Option.value ~default:[] (SM.find_opt mem_slot layout)))
+          (fun (mem_slot, _) -> List.map Cell.of_slot (blocks mem_slot))
           stack_frame
-        |> SS.of_list
+        |> CS.of_list
 
   type translated_block = {
-    callee_block : Partition.block;
+    callee_block : Cell.block;
     caller_region : Region.t;
   }
 
@@ -335,8 +397,8 @@ module MemLayout = struct
     match Region.translation callee_reg caller_reg with
     | None -> None
     | Some translate ->
-        let subregion (block : Partition.block) : Region.t =
-          { Region.mem_slot = callee_reg.mem_slot;
+        let subregion (block : Cell.block) : Region.t =
+          { callee_reg with
             offset = block.start;
             size = Partition.block_size block }
         in
@@ -371,24 +433,24 @@ module MemLayout = struct
       | Annots.Call { callee; inst } ->
           List.fold_left (cut_inst_entry (layout_of_callee callee)) boundaries inst
     in
-    let collect_boundaries = Array.fold_left cut_annot SM.empty in
+    let collect_boundaries = Array.fold_left cut_annot Prog.Mv.empty in
     annots |> collect_boundaries |> Partition.of_boundaries
 
   (* The caller cell that a callee block represents.
    [covers] is true when the caller cell is covered exactly. *)
-  type caller_cell = { cell : string; covers : bool }
+  type caller_cell = { cell : Cell.t; covers : bool }
 
-  type instantiation = caller_cell list SM.t
+  type instantiation = caller_cell list CM.t
 
-  let caller_cells covers (blocks : Partition.block list) : caller_cell list =
-    List.map (fun block -> { cell = Partition.block_as_cell block; covers }) blocks
+  let caller_cells covers (blocks : Cell.block list) : caller_cell list =
+    List.map (fun block -> { cell = Cell.of_slot block; covers }) blocks
 
   let instantiate_entry caller_layout callee_layout
-      (callee_region, caller_regions) : (string * caller_cell list) list =
+      (callee_region, caller_regions) : (Cell.t * caller_cell list) list =
     let translated_bindings translated =
       List.map
         (fun { callee_block; caller_region } ->
-          ( Partition.block_as_cell callee_block,
+          ( Cell.of_slot callee_block,
             caller_cells true
               (overlapping_blocks caller_layout caller_region) ))
         translated
@@ -398,7 +460,7 @@ module MemLayout = struct
       let caller_bytes = Partition.blocks_size caller_blocks in
       List.map
         (fun callee_block ->
-          ( Partition.block_as_cell callee_block,
+          ( Cell.of_slot callee_block,
             caller_cells
               (Z.equal caller_bytes (Partition.block_size callee_block))
               caller_blocks ))
@@ -408,8 +470,8 @@ module MemLayout = struct
     let global_bindings () =
       List.map
         (fun callee_block ->
-          ( Partition.block_as_cell callee_block,
-            [ { cell = global_mem_region; covers = false } ] ))
+          ( Cell.of_slot callee_block,
+            [ { cell = Cell.Memory Global; covers = false } ] ))
         (overlapping_blocks callee_layout callee_region)
     in
     if List.exists Region.is_global caller_regions then global_bindings ()
@@ -423,13 +485,13 @@ module MemLayout = struct
 
   let instantiate caller_layout callee_layout entries : instantiation =
     let add inst (callee_cell, cells) =
-      SM.update callee_cell
+      CM.update callee_cell
         (fun previous ->
           Some (List.rev_append cells (Option.value ~default:[] previous)))
         inst
     in
     List.concat_map (instantiate_entry caller_layout callee_layout) entries
-    |> List.fold_left add SM.empty
+    |> List.fold_left add CM.empty
 end
 
 type signature = {
@@ -439,12 +501,12 @@ type signature = {
 }
 
 module MemoryAccess = struct
-  type caller_cell = MemLayout.caller_cell = { cell : string; covers : bool }
+  type caller_cell = MemLayout.caller_cell = { cell : Cell.t; covers : bool }
 
-  type binding = { callee_cell : string; caller_cells : caller_cell list }
+  type binding = { callee_cell : Cell.t; caller_cells : caller_cell list }
 
   type t = {
-    ac_cells : string list; (* The slots the instruction reads or writes *)
+    ac_cells : Cell.t list; (* The slots the instruction reads or writes *)
     ac_bytes : Z.t; (* How many bytes the instruction reads or writes. *)
     ac_unannotated : bool; (* True if the instruction has no array annotation. *)
     ac_bindings : binding list; (* On a CALL; empty otherwise. *)
@@ -452,26 +514,29 @@ module MemoryAccess = struct
 
   let cell_bindings callee_sig (inst : MemLayout.instantiation) :
       binding list =
-    let memory = SS.of_list (MemLayout.slots callee_sig.layout) in
     List.map
       (fun callee_cell ->
         let caller_cells =
-          if SS.mem callee_cell memory then
-            Option.value ~default:[] (SM.find_opt callee_cell inst)
-          else [ { cell = callee_cell; covers = true } ]
+          match callee_cell with
+          | Cell.Memory (Slot _) ->
+              Option.value ~default:[] (CM.find_opt callee_cell inst)
+          | Cell.Register _ | Cell.Memory (Unknown | Global) ->
+              [ { cell = callee_cell; covers = true } ]
         in
         { callee_cell; caller_cells })
-      (Env.keys callee_sig.pre)
+      (* The leak reported for a call is the first one met: visit the cells
+         in the order of their names, not in the order of the env. *)
+      (Cell.by_name (Env.keys callee_sig.pre))
 
-  let shared_cells (bindings : binding list) : SS.t =
+  let shared_cells (bindings : binding list) : CS.t =
     List.concat_map
       (fun b -> List.map (fun c -> c.cell) b.caller_cells)
       bindings
     |> List.fold_left
          (fun (seen, shared) cell ->
-           if SS.mem cell seen then (seen, SS.add cell shared)
-           else (SS.add cell seen, shared))
-         (SS.empty, SS.empty)
+           if CS.mem cell seen then (seen, CS.add cell shared)
+           else (CS.add cell seen, shared))
+         (CS.empty, CS.empty)
     |> snd
 
   let weaken_shared (bindings : binding list) : binding list =
@@ -482,7 +547,7 @@ module MemoryAccess = struct
           caller_cells =
             List.map
               (fun c ->
-                { c with covers = c.covers && not (SS.mem c.cell shared) })
+                { c with covers = c.covers && not (CS.mem c.cell shared) })
               b.caller_cells })
       bindings
 
@@ -491,8 +556,8 @@ module MemoryAccess = struct
         let blocks = MemLayout.blocks_of_regions layout regions in
         let global = List.exists Region.is_global regions in
         { ac_cells =
-            (if global then [ global_mem_region ]
-             else Partition.blocks_as_cells blocks);
+            (if global then [ Cell.Memory Global ]
+             else List.map Cell.of_slot blocks);
           ac_bytes = Partition.blocks_size blocks;
           ac_unannotated = regions = [];
           ac_bindings = [] }
@@ -512,8 +577,6 @@ module MemoryAccess = struct
     Array.map (resolve signatures layout) annots
 end
 
-type arch_cells = { names : string list; set : SS.t }
-
 module Calls = struct
   let join_into map key level : Level.t SM.t =
     SM.update key
@@ -531,7 +594,7 @@ module Calls = struct
       | Level.Public ->
           if caller_cells = [] then
             error "leak: caller has no instantiation for callee's public array %s"
-            callee_cell;
+            (Cell.name callee_cell);
           List.iter (PublicVars.use public_vars caller) caller_cells;
           substitution
       | Level.Secret -> substitution
@@ -620,11 +683,9 @@ module Dataflow = struct
     envs
 end
 
-let collect_cells arch_cells (layout : MemLayout.t) : string list =
-  arch_cells.names
-  @ List.filter
-      (fun s -> not (SS.mem s arch_cells.set))
-      (MemLayout.slots layout)
+let collect_cells (arch_cells : Cell.t list) (layout : MemLayout.t) :
+    Cell.t list =
+  arch_cells @ MemLayout.slots layout
 
 let callees f_def : string list =
   List.filter_map
@@ -662,7 +723,7 @@ type signature_hashtbl = (string, signature) Hashtbl.t
 
 type analysis = {
   signatures : signature_hashtbl;
-  globals : SS.t;
+  globals : Prog.Sv.t;
   mutable fresh_var_counter : int;
 }
 
@@ -679,22 +740,21 @@ let fresh an prefix : Level.t =
 let init_pre_env analysis ~stack_frame_cells cells : Env.t =
   let env =
     List.fold_left
-      (fun env s ->
-        Env.set env s
-          (if SS.mem s stack_frame_cells then Level.Secret
-           else fresh analysis (s ^ "_")))
+      (fun env cell ->
+        Env.set env cell
+          (if CS.mem cell stack_frame_cells then Level.Secret
+           else fresh analysis (Cell.name cell ^ "_")))
       Env.empty cells
   in
-  let env = Env.set env unknown_mem_cell Level.Secret in
-  Env.set env global_mem_region Level.Public
+  let env = Env.set env (Cell.Memory Unknown) Level.Secret in
+  Env.set env (Cell.Memory Global) Level.Public
 
 let string_of_level : Level.t -> string = function
   | Level.Public -> "public"
   | Level.Secret -> "secret"
   | Level.Poly s -> "poly{" ^ String.concat "," (SS.elements s) ^ "}"
 
-let shown_cells (cells : string list) (s : signature) :
-    string list * int =
+let shown_cells (cells : Cell.t list) (s : signature) : Cell.t list * int =
   let uses = Hashtbl.create 97 in
   let count : Level.t -> unit = function
     | Level.Poly vars ->
@@ -729,11 +789,11 @@ let pp_cell ~cell_width ~pre_width s fmt cell : unit =
   in
   match s.post with
   | Some post ->
-      Format.fprintf fmt "%s %s -> %s" (pad cell_width cell)
+      Format.fprintf fmt "%s %s -> %s" (pad cell_width (Cell.name cell))
         (pad pre_width (string_of_level (Env.get s.pre cell)))
         (string_of_level (Env.get post cell))
   | None ->
-      Format.fprintf fmt "%s %s" (pad cell_width cell)
+      Format.fprintf fmt "%s %s" (pad cell_width (Cell.name cell))
         (string_of_level (Env.get s.pre cell))
 
 let pp_signature arch_cells fmt ((name : string), (s : signature)) : unit =
@@ -745,7 +805,7 @@ let pp_signature arch_cells fmt ((name : string), (s : signature)) : unit =
   in
   let pp_cell =
     pp_cell
-      ~cell_width:(width (fun cell -> cell))
+      ~cell_width:(width Cell.name)
       ~pre_width:
         (width (fun cell -> string_of_level (Env.get s.pre cell)))
       s
@@ -793,22 +853,6 @@ struct
     let arch = Arch.asm_e._asm
     let arch_decl = arch._arch_decl
 
-    let reg_name r : string = arch_decl.toS_r.to_string r
-    let regx_name r : string = arch_decl.toS_rx.to_string r
-    let xreg_name r : string = arch_decl.toS_x.to_string r
-    let flag_name f : string = arch_decl.toS_f.to_string f
-
-    let rsp = reg_name arch_decl.ad_rsp
-
-    let arch_names : string list =
-      List.map reg_name (Arch_decl.registers arch_decl)
-      @ List.map regx_name (Arch_decl.registerxs arch_decl)
-      @ List.map xreg_name (Arch_decl.xregisters arch_decl)
-      @ List.map flag_name (Arch_decl.rflags arch_decl)
-
-    let condt_names c : string list =
-      List.map (fun (v : Prog.var) -> v.CoreIdent.v_name) (Arch.vars_of_condt c)
-
     let instr_desc op : _ Arch_decl.instr_desc_t =
       arch._asm_op_decl.instr_desc_op op
 
@@ -825,17 +869,17 @@ struct
       | Type.Coq_lword ws -> Prog.size_of_ws ws
       | Type.Coq_lbool -> 1
 
-    let register_of_arg : _ Arch_decl.asm_arg -> string option = function
-      | Reg r -> Some (reg_name r)
-      | Regx r -> Some (regx_name r)
-      | XReg r -> Some (xreg_name r)
+    let register_of_arg : _ Arch_decl.asm_arg -> Prog.var option = function
+      | Reg r -> Some (Arch.var_of_reg r)
+      | Regx r -> Some (Arch.var_of_regx r)
+      | XReg r -> Some (Arch.var_of_xreg r)
       | Condt _ | Addr _ | Imm _ -> None
 
     (* The register an operand reads or writes, and how many of its bytes. *)
-    let operand_register args (op_desc, ty) : (string * int) option =
+    let operand_register args (op_desc, ty) : (Prog.var * int) option =
       let register =
         match op_desc with
-        | ADImplicit (IAreg r) -> Some (reg_name r)
+        | ADImplicit (IAreg r) -> Some (Arch.var_of_reg r)
         | ADImplicit (IArflag _) -> None
         | ADExplicit (_, n, _) ->
             Option.bind (List.nth_opt args (Conv.int_of_nat n)) register_of_arg
@@ -846,36 +890,27 @@ struct
        bytes is its lowest bytes. *)
     let operand_range (bytes : int) : Z.t * Z.t = (Z.zero, Z.of_int bytes)
 
-    let convention_registers tys regs : string list =
-      List.map reg_name (List.take (List.length tys) regs)
+    let convention_registers tys regs : Prog.var list =
+      List.map Arch.var_of_reg (List.take (List.length tys) regs)
 
-    let syscall_arg_registers o : string list =
+    let syscall_arg_registers o : Prog.var list =
       convention_registers
         (Syscall.syscall_sig_s Arch.reg_size o).Syscall.scs_tin
         Arch.call_conv.call_reg_args
 
-    let syscall_ret_registers o : string list =
+    let syscall_ret_registers o : Prog.var list =
       convention_registers
         (Syscall.syscall_sig_s Arch.reg_size o).Syscall.scs_tout
         Arch.call_conv.call_reg_ret
-
-    let callee_saved : string list =
-      List.map
-        (function
-          | ARReg r -> reg_name r
-          | ARegX r -> regx_name r
-          | AXReg r -> xreg_name r
-          | ABReg f -> flag_name f)
-        Arch.call_conv.callee_saved
   end
 
-  (* The registers of [Program.prog], cut into blocks where it accesses them
-     partially, and the cells they give. *)
+  (* The registers and flags of [Program.prog], cut into blocks where it
+     accesses them partially, and the cells they give. *)
   module Registers = struct
     open Arch_utils
 
-    let access_widths prog : int list SM.t =
-      let accesses instr : (string * int) list =
+    let access_widths prog : int list Prog.Mv.t =
+      let accesses instr : (Prog.var * int) list =
         match instr.asmi_i with
         | AsmOp (op, args) ->
             let desc = instr_desc op in
@@ -889,58 +924,55 @@ struct
         | _ -> []
       in
       let add widths (reg, bytes) =
-        SM.update reg
+        Prog.Mv.modify_opt reg
           (fun known -> Some (bytes :: Option.value ~default:[] known))
           widths
       in
       prog.asm_funcs
       |> List.concat_map (fun (_, f_def) ->
              List.concat_map accesses f_def.asm_fd_body)
-      |> List.fold_left add SM.empty
+      |> List.fold_left add Prog.Mv.empty
 
     let registers : Partition.t =
       let widths = access_widths Program.prog in
-      let cut width boundaries name =
+      let cut width boundaries location =
         let width = Z.of_int width in
         let boundaries =
-          Partition.cut boundaries ~location:name ~start:Z.zero
-            ~limit:width
+          Partition.cut boundaries ~location ~start:Z.zero ~limit:width
         in
         List.fold_left
           (fun boundaries bytes ->
             let start, limit = operand_range bytes in
             if Z.leq limit width then
-              Partition.cut boundaries ~location:name ~start ~limit
+              Partition.cut boundaries ~location ~start ~limit
             else boundaries)
           boundaries
-          (Option.value ~default:[] (SM.find_opt name widths))
+          (Option.value ~default:[] (Prog.Mv.find_opt location widths))
       in
-      let cut_all width names boundaries =
-        List.fold_left (cut width) boundaries names
+      let cut_all width locations boundaries =
+        List.fold_left (cut width) boundaries locations
       in
       let reg_bytes = Prog.size_of_ws arch_decl.reg_size in
       let xreg_bytes = Prog.size_of_ws arch_decl.xreg_size in
-      SM.empty
-      |> cut_all reg_bytes (List.map reg_name (Arch_decl.registers arch_decl))
-      |> cut_all reg_bytes (List.map regx_name (Arch_decl.registerxs arch_decl))
-      |> cut_all xreg_bytes
-           (List.map xreg_name (Arch_decl.xregisters arch_decl))
+      Prog.Mv.empty
+      |> cut_all reg_bytes Arch.reg_vars
+      |> cut_all reg_bytes Arch.regx_vars
+      |> cut_all xreg_bytes Arch.xreg_vars
+      |> cut_all 1 Arch.flag_vars
       |> Partition.of_boundaries
 
-    let blocks (reg : string) : Partition.block list =
-      match SM.find_opt reg registers with
+    let blocks (reg : Prog.var) : Cell.block list =
+      match Prog.Mv.find_opt reg registers with
       | Some blocks -> blocks
-      | None -> error "unknown register: %s" reg
-
-    let is_register (name : string) : bool = SM.mem name registers
+      | None -> error "unknown register: %s" reg.CoreIdent.v_name
 
     type coverage = {
-      within : string list;
-      straddling : string list;
-      outside : string list;
+      within : Cell.t list;
+      straddling : Cell.t list;
+      outside : Cell.t list;
     }
 
-    let coverage (reg : string) (bytes : int) : coverage =
+    let coverage (reg : Prog.var) (bytes : int) : coverage =
       let start, limit = operand_range bytes in
       let within, rest =
         List.partition (Partition.block_within ~start ~limit) (blocks reg)
@@ -948,47 +980,39 @@ struct
       let straddling, outside =
         List.partition (Partition.block_overlaps ~start ~limit) rest
       in
-      { within = Partition.blocks_as_cells within;
-        straddling = Partition.blocks_as_cells straddling;
-        outside = Partition.blocks_as_cells outside }
+      { within = List.map Cell.of_register within;
+        straddling = List.map Cell.of_register straddling;
+        outside = List.map Cell.of_register outside }
 
-    (* The cells of a whole register; any other cell stands for itself. *)
-    let whole (name : string) : string list =
-      match SM.find_opt name registers with
-      | Some blocks -> Partition.blocks_as_cells blocks
-      | None -> [ name ]
+    (* The cells of a whole register or flag. *)
+    let whole (reg : Prog.var) : Cell.t list =
+      List.map Cell.of_register (blocks reg)
 
-    let rsp = whole Arch_utils.rsp
+    let rsp = whole Arch.rsp_var
 
-    let condt_cells c : string list = List.concat_map whole (condt_names c)
+    let condt_cells c : Cell.t list =
+      List.concat_map whole (Arch.vars_of_condt c)
 
-    let regs_of_address : _ Arch_decl.address -> string list = function
+    let regs_of_address : _ Arch_decl.address -> Cell.t list = function
       | Areg { ad_base; ad_offset; _ } ->
           List.concat_map whole
-            (List.filter_map (Option.map reg_name) [ ad_base; ad_offset ])
+            (List.filter_map (Option.map Arch.var_of_reg)
+               [ ad_base; ad_offset ])
       | Arip _ -> []
   end
 
-  module Syscall_clobber = struct
-    let syscall_kill : string list =
-      let saved = SS.of_list Arch_utils.callee_saved in
-      List.filter (fun s -> not (SS.mem s saved)) Arch_utils.arch_names
-
-    let names : string list = syscall_kill
-  end
-
   module Instruction = struct
-    let process_address public_vars env mem_cells kind address : string list =
+    let process_address public_vars env mem_cells kind address : Cell.t list =
       let address_cells = Registers.regs_of_address address in
       match kind with
       | AK_compute -> address_cells
       | AK_mem _ ->
           List.iter (PublicVars.use public_vars env) address_cells;
-          if mem_cells = [] then [ unknown_mem_cell ] else mem_cells
+          if mem_cells = [] then [ Cell.Memory Unknown ] else mem_cells
 
-    let operand_cells public_vars env args mem_cells op_desc : string list =
+    let operand_cells public_vars env args mem_cells op_desc : Cell.t list =
       match op_desc with
-      | ADImplicit (IArflag f) -> [ Arch_utils.flag_name f ]
+      | ADImplicit (IArflag f) -> Registers.whole (Arch.var_of_flag f)
       | ADImplicit (IAreg _) -> []
       | ADExplicit (kind, n, _) -> (
           match List.nth_opt args (Conv.int_of_nat n) with
@@ -997,7 +1021,7 @@ struct
           | Some (Condt c) -> Registers.condt_cells c
           | _ -> [])
 
-    let input_cells public_vars env args mem_cells operand : string list =
+    let input_cells public_vars env args mem_cells operand : Cell.t list =
       match Arch_utils.operand_register args operand with
       | Some (reg, bytes) ->
           let { Registers.within; straddling; _ } =
@@ -1006,16 +1030,19 @@ struct
           within @ straddling
       | None -> operand_cells public_vars env args mem_cells (fst operand)
 
-    (* What an output operand writes, a register or cells, and how many
-       bytes. *)
+    (* What an output operand writes, and how many bytes. *)
+    type output =
+      | To_register of Prog.var * int
+      | To_cell of Cell.t * int
+
     let outputs public_vars env args mem_cells ((op_desc, ty) as operand) :
-        (string * int) list =
+        output list =
       match Arch_utils.operand_register args operand with
-      | Some (reg, bytes) -> [ (reg, bytes) ]
+      | Some (reg, bytes) -> [ To_register (reg, bytes) ]
       | None ->
           let bytes = Arch_utils.size_of_ltype ty in
           List.map
-            (fun cell -> (cell, bytes))
+            (fun cell -> To_cell (cell, bytes))
             (operand_cells public_vars env args mem_cells op_desc)
 
     let write_register env msb reg bytes level : Env.t =
@@ -1032,17 +1059,19 @@ struct
           List.fold_left (fun env cell -> Env.weaken env cell level) env straddling
 
     let write_cell env (access : MemoryAccess.t) cell bytes level : Env.t =
-      if cell = unknown_mem_cell then env
-      else if
-        (not (List.mem cell access.ac_cells))
-        || Z.equal (Z.of_int bytes) access.ac_bytes
-      then Env.set env cell level
-      else Env.weaken env cell level
+      match cell with
+      | Cell.Memory Unknown -> env
+      | Cell.Register _ | Cell.Memory (Slot _ | Global) ->
+          if
+            (not (List.exists (Cell.equal cell) access.ac_cells))
+            || Z.equal (Z.of_int bytes) access.ac_bytes
+          then Env.set env cell level
+          else Env.weaken env cell level
 
-    let write_output msb (access : MemoryAccess.t) level env (name, bytes) :
-        Env.t =
-      if Registers.is_register name then write_register env msb name bytes level
-      else write_cell env access name bytes level
+    let write_output msb (access : MemoryAccess.t) level env : output -> Env.t =
+      function
+      | To_register (reg, bytes) -> write_register env msb reg bytes level
+      | To_cell (cell, bytes) -> write_cell env access cell bytes level
 
     let declassify_cells env cells : Env.t =
       List.fold_left
@@ -1074,7 +1103,7 @@ struct
           Utils.warning Utils.Always (fst instr.asmi_ii)
             "asmCtChecker: ignore declassify of the bytes of %s in %s, they \
              share the cell with bytes above"
-            reg cell)
+            reg.CoreIdent.v_name (Cell.name cell))
         straddling;
       declassify_cells env within
 
@@ -1109,10 +1138,10 @@ struct
       in
       List.fold_left (write_output op_desc.id_msb_flag access level) env outs
 
-    let syscall_arg_cells o : string list =
+    let syscall_arg_cells o : Cell.t list =
       List.concat_map Registers.whole (Arch_utils.syscall_arg_registers o)
 
-    let syscall_ret_cells o : string list =
+    let syscall_ret_cells o : Cell.t list =
       List.concat_map Registers.whole (Arch_utils.syscall_ret_registers o)
 
     let syscall_writes_memory : _ Syscall_t.syscall_t -> bool = function
@@ -1128,7 +1157,7 @@ struct
       if syscall_writes_memory o && access.ac_unannotated then
         error "no annotation names the region this syscall fills";
       let clobbered =
-        List.concat_map Registers.whole Syscall_clobber.names
+        List.concat_map Registers.whole (Prog.Sv.elements Arch.syscall_kill)
         @ syscall_ret_cells o @ regions
       in
       let env =
@@ -1174,69 +1203,27 @@ struct
 
   (* The typing as an oracle for the Rocq checker (proofs/ct/types.v). *)
   module CTOracle = struct
-    open Arch_utils
+    let block (b : Cell.block) : Types.block =
+      { Types.b_var = Conv.cvar_of_var b.location;
+        b_offset = Conv.cz_of_z b.start;
+        b_size = Conv.cz_of_z (Partition.block_size b) }
 
-    type cell = (Arch.reg, Arch.regx, Arch.xreg, Arch.rflag, Arch.cond) Types.cell
-    type ty = (Arch.reg, Arch.regx, Arch.xreg, Arch.rflag, Arch.cond) Types.ty
-    type env = (Arch.reg, Arch.regx, Arch.xreg, Arch.rflag, Arch.cond) Types.env
-    type fun_oracle =
-      (Arch.reg, Arch.regx, Arch.xreg, Arch.rflag, Arch.cond) Types.fun_oracle
+    let convert_cell : Cell.t -> Types.cell = function
+      | Cell.Register b -> Types.CReg (block b)
+      | Cell.Memory (Slot b) -> Types.CMem (Types.MSlot (block b))
+      | Cell.Memory Unknown -> Types.CMem Types.MUnknown
+      | Cell.Memory Global -> Types.CMem Types.MGlobal
 
-    let register_cells : (string * cell) list =
-      let blocks name mk =
-        List.map
-          (fun (block : Partition.block) ->
-            ( Partition.block_as_cell block,
-              mk (Conv.cz_of_z block.start)
-                (Conv.cz_of_z (Partition.block_size block)) ))
-          (Registers.blocks name)
-      in
-      List.concat_map
-        (fun r -> blocks (reg_name r) (fun ofs size -> Types.CReg (r, ofs, size)))
-        (Arch_decl.registers arch_decl)
-      @ List.concat_map
-          (fun r ->
-            blocks (regx_name r) (fun ofs size -> Types.CRegx (r, ofs, size)))
-          (Arch_decl.registerxs arch_decl)
-      @ List.concat_map
-          (fun r ->
-            blocks (xreg_name r) (fun ofs size -> Types.CXReg (r, ofs, size)))
-          (Arch_decl.xregisters arch_decl)
-      @ List.map (fun f -> (flag_name f, Types.CFlag f)) (Arch_decl.rflags arch_decl)
+    (* Envs repeat the same cells at every index: share their conversion. *)
+    let cells : Types.cell CM.t ref = ref CM.empty
 
-    let memory_cells (layout : MemLayout.t) : (string * cell) list =
-      SM.fold
-        (fun slot blocks cells ->
-          match IInfo.slot_var slot with
-          | None -> error "no variable for slot %s" slot
-          | Some x ->
-              List.map
-                (fun (block : Partition.block) ->
-                  ( Partition.block_as_cell block,
-                    Types.CMem
-                      (Types.MRegion
-                         ( x,
-                           Conv.cz_of_z block.start,
-                           Conv.cz_of_z (Partition.block_size block) )) ))
-                blocks
-              @ cells)
-        layout []
-
-    (* The cells of a function with layout [layout], by name. *)
-    let cell_table (layout : MemLayout.t) : (string, cell) Hashtbl.t =
-      let table = Hashtbl.create 97 in
-      List.iter
-        (fun (name, cell) -> Hashtbl.replace table name cell)
-        ((unknown_mem_cell, Types.CMem Types.MUnknown)
-         :: (global_mem_region, Types.CMem Types.MGlobal)
-         :: register_cells
-         @ memory_cells layout);
-      table
-
-    let cell cells (name : string) : cell =
-      match Hashtbl.find_opt cells name with
-      | Some cell -> cell
-      | None -> error "no oracle cell for %s" name
+    let cell (c : Cell.t) : Types.cell =
+      match CM.find_opt c !cells with
+      | Some converted -> converted
+      | None ->
+          let converted = convert_cell c in
+          cells := CM.add c converted !cells;
+          converted
 
     (* Type variables are strings here and variables in Rocq. *)
     let type_variables : (string, Prog.var) Hashtbl.t = Hashtbl.create 97
@@ -1259,9 +1246,9 @@ struct
                   Prog.Sv.empty))
 
     (* Envs repeat the same levels at every index: share their conversion. *)
-    let level_types : (Level.t, ty) Hashtbl.t = Hashtbl.create 97
+    let level_types : (Level.t, Types.ty) Hashtbl.t = Hashtbl.create 97
 
-    let level_type (l : Level.t) : ty =
+    let level_type (l : Level.t) : Types.ty =
       match Hashtbl.find_opt level_types l with
       | Some t -> t
       | None ->
@@ -1274,31 +1261,30 @@ struct
        arrives in a register, and the function may save it on the stack and
        overwrite the register with its own calls: the cells depend on the
        index. *)
-    let ret_addr_cells body (accesses : MemoryAccess.t array) : SS.t =
+    let ret_addr_cells body (accesses : MemoryAccess.t array) : CS.t =
       Array.mapi
         (fun i instr ->
           match instr.asmi_i with
           | POPPC -> accesses.(i).MemoryAccess.ac_cells
           | _ -> [])
         body
-      |> Array.to_list |> List.concat |> SS.of_list
+      |> Array.to_list |> List.concat |> CS.of_list
 
     (* The inference gives the cells of [ret_addr] a level; here they hold
        [ret_addr_ty]. *)
-    let env cells ~(ret_addr : SS.t) ~(ret_addr_ty : ty) (e : Env.t) : env =
+    let env ~(ret_addr : CS.t) ~(ret_addr_ty : Types.ty) (e : Env.t) : Types.env =
       List.map
-        (fun (name, l) ->
-          ( cell cells name,
-            if SS.mem name ret_addr then ret_addr_ty else level_type l ))
-        (SM.bindings e)
+        (fun (c, l) ->
+          (cell c, if CS.mem c ret_addr then ret_addr_ty else level_type l))
+        (CM.bindings e)
 
     (* [code(post)], or Secret for a function that never returns. In [post]
        the return address is popped. *)
-    let ret_addr_ty cells ~(ret_addr : SS.t) (post : Env.t option) : ty =
+    let ret_addr_ty ~(ret_addr : CS.t) (post : Env.t option) : Types.ty =
       match post with
       | Some post ->
           Types.TyCode
-            ([], env cells ~ret_addr ~ret_addr_ty:(Types.TyLvl Types.Secret) post)
+            ([], env ~ret_addr ~ret_addr_ty:(Types.TyLvl Types.Secret) post)
       | None -> Types.TyLvl Types.Secret
 
     (* What an export function guarantees at the end of its body: anything, if
@@ -1308,11 +1294,11 @@ struct
       | Some post -> post
       | None -> Env.map (fun _ -> Level.Public) s.pre
 
-    let type_variables_of ~(ret_addr : SS.t) (e : Env.t) : Var0.Var.var list =
-      SM.fold
-        (fun name l vars ->
+    let type_variables_of ~(ret_addr : CS.t) (e : Env.t) : Var0.Var.var list =
+      CM.fold
+        (fun c l vars ->
           match l with
-          | Level.Poly vs when not (SS.mem name ret_addr) -> SS.union vs vars
+          | Level.Poly vs when not (CS.mem c ret_addr) -> SS.union vs vars
           | Level.Poly _ | Level.Public | Level.Secret -> vars)
         e SS.empty
       |> SS.elements
@@ -1353,10 +1339,9 @@ struct
     (* [envs] has one env per instruction of [body], normalized like [s]. *)
     let of_fundef (callees_signatures : signature_hashtbl)
         (s : signature) ~(export : bool) body accesses
-        (envs : Env.t option array) : fun_oracle =
-      let cells = cell_table s.layout in
+        (envs : Env.t option array) : Types.fun_oracle =
       let ret_addr = ret_addr_cells body accesses in
-      let env = env cells ~ret_addr ~ret_addr_ty:(ret_addr_ty cells ~ret_addr s.post) in
+      let env = env ~ret_addr ~ret_addr_ty:(ret_addr_ty ~ret_addr s.post) in
       let label_env i instr =
         match instr.asmi_i, envs.(i) with
         | LABEL (_, lbl), Some e -> Some (lbl, env e)
@@ -1374,11 +1359,10 @@ struct
                (Array.mapi (call_tausf callees_signatures body accesses envs) body)) }
   end
 
-  let arch_cells : arch_cells =
-    let names = List.concat_map Registers.whole Arch_utils.arch_names in
-    { names; set = SS.of_list names }
+  let arch_cells : Cell.t list =
+    List.concat_map Registers.whole Arch.all_registers
 
-  let ty_fundef analysis (f_name, f_def) : CTOracle.fun_oracle =
+  let ty_fundef analysis (f_name, f_def) : Types.fun_oracle =
     let name = f_name.CoreIdent.fn_name in
     let body = Array.of_list f_def.asm_fd_body in
     let annots = Annots.of_body ~globals:analysis.globals body in
@@ -1409,12 +1393,12 @@ struct
 
   let signatures () :
       analysis
-      * (Arch.reg, Arch.regx, Arch.xreg, Arch.rflag, Arch.cond) Types.prog_oracle
+      * Types.prog_oracle
       * (Format.formatter -> unit) list =
     let globals =
       List.fold_left
-        (fun globals ((x, _), _) -> SS.add (IInfo.slot_name x) globals)
-        SS.empty Program.prog.asm_glob_names
+        (fun globals ((x, _), _) -> Prog.Sv.add (Conv.var_of_cvar x) globals)
+        Prog.Sv.empty Program.prog.asm_glob_names
     in
     let analysis = create ~globals () in
     let oracle = ref [] in
