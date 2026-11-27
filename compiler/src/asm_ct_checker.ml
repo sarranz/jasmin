@@ -1,46 +1,57 @@
 open Arch_decl
 
-module SS = Set.Make (String)
-module SM = Map.Make (String)
 module LM = Map.Make (struct
   type t = Label.label
   let compare = Stdlib.compare
 end)
 
 module Level = struct
-  type t = Public | Poly of SS.t | Secret
+  type t = Public | Poly of Prog.Sv.t | Secret
 
   let join (a : t) (b : t) : t =
     match (a, b) with
     | Secret, _ | _, Secret -> Secret
     | Public, l | l, Public -> l
-    | Poly s1, Poly s2 -> Poly (SS.union s1 s2)
+    | Poly s1, Poly s2 -> Poly (Prog.Sv.union s1 s2)
 
   let join_list : t list -> t = List.fold_left join Public
 
   let le (a : t) (b : t) : bool =
     match (a, b) with
     | Public, _ | _, Secret -> true
-    | Poly s1, Poly s2 -> SS.subset s1 s2
+    | Poly s1, Poly s2 -> Prog.Sv.subset s1 s2
     | _ -> false
 
-  let norm (public : SS.t) (level : t) : t =
+  let norm (public : Prog.Sv.t) (level : t) : t =
     match level with
     | Poly s ->
-        let free = SS.diff s public in
-        if SS.is_empty free then Public else Poly free
+        let free = Prog.Sv.diff s public in
+        if Prog.Sv.is_empty free then Public else Poly free
     | Public | Secret -> level
 
-  let subst (inst : t SM.t) (level : t) : t =
+  let fresh (name : string) : t =
+    Poly (Prog.Sv.singleton (Prog.V.mk name Const (Bty Int) Location._dummy []))
+
+  let compare (a : t) (b : t) : int =
+    match (a, b) with
+    | Poly s1, Poly s2 -> Prog.Sv.compare s1 s2
+    | Public, Public | Secret, Secret -> 0
+    | Public, _ | Poly _, Secret -> -1
+    | _, Public | Secret, Poly _ -> 1
+
+  let subst (inst : t Prog.Mv.t) (level : t) : t =
     match level with
     | Public | Secret -> level
     | Poly type_variables ->
         join_list
           (List.map
             (fun type_variable ->
-              Option.value ~default:Secret (SM.find_opt type_variable inst))
-            (SS.elements type_variables))
+              Option.value ~default:Secret
+                (Prog.Mv.find_opt type_variable inst))
+            (Prog.Sv.elements type_variables))
 end
+
+module LevelMap = Map.Make (Level)
 
 exception CtTypeError of (Format.formatter -> unit)
 
@@ -149,15 +160,16 @@ module Env = struct
 end
 
 module PublicVars = struct
-  type t = SS.t ref
+  type t = Prog.Sv.t ref
 
-  let create () : t = ref SS.empty
+  let create () : t = ref Prog.Sv.empty
 
   let use (public_vars : t) (env : Env.t) (cell : Cell.t) : unit =
     match Env.get env cell with
     | Level.Public -> ()
     | Level.Secret -> error "leak: secret value in %s leaked" (Cell.name cell)
-    | Level.Poly variables -> public_vars := SS.union variables !public_vars
+    | Level.Poly variables ->
+        public_vars := Prog.Sv.union variables !public_vars
 
   let apply (public_vars : t) (env : Env.t) : Env.t =
     Env.map (Level.norm !public_vars) env
@@ -222,7 +234,10 @@ end
 module Annots = struct
   type t =
     | Access of Region.t list
-    | Call of { callee : string; inst : (Region.t * Region.t list) list }
+    | Call of {
+        callee : CoreIdent.funname;
+        inst : (Region.t * Region.t list) list;
+      }
 
   let access_region ~(globals : Prog.Sv.t) annot : Region.t =
     let region = Region.of_annot annot in
@@ -239,7 +254,7 @@ module Annots = struct
                  (Region.of_annot annot_callee,
                   List.map (access_region ~globals) annot_callers))
         in
-        Call { callee = fn.CoreIdent.fn_name; inst }
+        Call { callee = fn; inst }
     | _ ->
         Access
           (Option.value ~default:[] (Annot.has_array_annot (snd instr.asmi_ii))
@@ -563,7 +578,7 @@ module MemoryAccess = struct
           ac_bindings = [] }
     | Annots.Call { callee; inst } ->
         let bindings =
-          match Hashtbl.find_opt signatures callee with
+          match CoreIdent.Hf.find_opt signatures callee with
           | Some callee_sig ->
               MemLayout.instantiate layout callee_sig.layout inst
               |> cell_bindings callee_sig
@@ -578,36 +593,49 @@ module MemoryAccess = struct
 end
 
 module Calls = struct
-  let join_into map key level : Level.t SM.t =
-    SM.update key
+  let join_into map key level : Level.t Prog.Mv.t =
+    Prog.Mv.modify_opt key
       (function None -> Some level | Some prev -> Some (Level.join level prev))
       map
 
-  let infer_type_substitution public_vars caller callee
-      (bindings : MemoryAccess.binding list) : Level.t SM.t =
+  let cells_of (caller_cells : MemoryAccess.caller_cell list) : Cell.t list =
+    List.map (fun (c : MemoryAccess.caller_cell) -> c.cell) caller_cells
+
+  (* What the callee takes as public must be public in the caller. *)
+  let use_public_cells public_vars caller callee
+      (bindings : MemoryAccess.binding list) : unit =
+    List.iter
+      (fun ({ callee_cell; caller_cells } : MemoryAccess.binding) ->
+        match Env.get callee.pre callee_cell with
+        | Level.Public ->
+            if caller_cells = [] then
+              error
+                "leak: caller has no instantiation for callee's public array %s"
+                (Cell.name callee_cell);
+            List.iter
+              (PublicVars.use public_vars caller)
+              (cells_of caller_cells)
+        | Level.Secret | Level.Poly _ -> ())
+      bindings
+
+  (* The level each type variable of the callee stands for at this call. *)
+  let type_substitution caller callee (bindings : MemoryAccess.binding list) :
+      Level.t Prog.Mv.t =
     let infer substitution
         ({ callee_cell; caller_cells } : MemoryAccess.binding) =
-      let caller_cells =
-        List.map (fun (c : MemoryAccess.caller_cell) -> c.cell) caller_cells
-      in
       match Env.get callee.pre callee_cell with
-      | Level.Public ->
-          if caller_cells = [] then
-            error "leak: caller has no instantiation for callee's public array %s"
-            (Cell.name callee_cell);
-          List.iter (PublicVars.use public_vars caller) caller_cells;
-          substitution
-      | Level.Secret -> substitution
+      | Level.Public | Level.Secret -> substitution
       | Level.Poly variables ->
           let actual_level =
             if caller_cells = [] then Level.Secret
-            else Level.join_list (List.map (Env.get caller) caller_cells)
+            else
+              Level.join_list (List.map (Env.get caller) (cells_of caller_cells))
           in
-          SS.fold
+          Prog.Sv.fold
             (fun variable acc -> join_into acc variable actual_level)
             variables substitution
     in
-    List.fold_left infer SM.empty bindings
+    List.fold_left infer Prog.Mv.empty bindings
 
   let apply_postconditions caller callee_post substitution
       (bindings : MemoryAccess.binding list) : Env.t =
@@ -625,13 +653,26 @@ module Calls = struct
     List.fold_left apply caller bindings
 
   let call_env public_vars caller callee bindings : Env.t option =
-    let substitution =
-      infer_type_substitution public_vars caller callee bindings
-    in
+    use_public_cells public_vars caller callee bindings;
+    let substitution = type_substitution caller callee bindings in
     Option.map
       (fun callee_post ->
         apply_postconditions caller callee_post substitution bindings)
       callee.post
+
+  (* The substitution of each reachable CALL of [body], by instruction. *)
+  let type_substitutions signatures body (accesses : MemoryAccess.t array)
+      (envs : Env.t option array) : Level.t Prog.Mv.t option array =
+    Array.mapi
+      (fun i instr ->
+        match instr.asmi_i, envs.(i) with
+        | CALL (fn, _), Some caller ->
+            Option.map
+              (fun callee ->
+                type_substitution caller callee accesses.(i).ac_bindings)
+              (CoreIdent.Hf.find_opt signatures fn)
+        | _ -> None)
+      body
 end
 
 module Dataflow = struct
@@ -687,30 +728,27 @@ let collect_cells (arch_cells : Cell.t list) (layout : MemLayout.t) :
     Cell.t list =
   arch_cells @ MemLayout.slots layout
 
-let callees f_def : string list =
+let callees f_def : CoreIdent.funname list =
   List.filter_map
-    (fun instr ->
-      match instr.asmi_i with
-      | CALL (fn, _) -> Some fn.CoreIdent.fn_name
-      | _ -> None)
+    (fun instr -> match instr.asmi_i with CALL (fn, _) -> Some fn | _ -> None)
     f_def.asm_fd_body
 
 (* Post-order DFS of the call graph, so that every callee
    is typed before its callers. *)
 let callees_first funcs :
     (CoreIdent.funname * (_, _, _, _, _, _) Arch_decl.asm_fundef) list =
-  let by_name = Hashtbl.create 17 in
-  List.iter
-    (fun ((f_name : CoreIdent.funname), f_def) ->
-      Hashtbl.replace by_name f_name.CoreIdent.fn_name (f_name, f_def))
-    funcs;
-  let seen = Hashtbl.create 17 in
+  let defs = CoreIdent.Hf.create 17 in
+  List.iter (fun (f_name, f_def) -> CoreIdent.Hf.replace defs f_name f_def) funcs;
+  let seen = CoreIdent.Hf.create 17 in
   let acc = ref [] in
-  let rec visit ((f_name : CoreIdent.funname), f_def) : unit =
-    if not (Hashtbl.mem seen f_name.CoreIdent.fn_name) then begin
-      Hashtbl.replace seen f_name.CoreIdent.fn_name ();
+  let rec visit (f_name, f_def) : unit =
+    if not (CoreIdent.Hf.mem seen f_name) then begin
+      CoreIdent.Hf.replace seen f_name ();
       List.iter
-        (fun c -> Option.iter visit (Hashtbl.find_opt by_name c))
+        (fun callee ->
+          Option.iter
+            (fun def -> visit (callee, def))
+            (CoreIdent.Hf.find_opt defs callee))
         (callees f_def);
       acc := (f_name, f_def) :: !acc
     end
@@ -719,31 +757,26 @@ let callees_first funcs :
   List.rev !acc
 
 
-type signature_hashtbl = (string, signature) Hashtbl.t
+type signature_hashtbl = signature CoreIdent.Hf.t
 
 type analysis = {
   signatures : signature_hashtbl;
   globals : Prog.Sv.t;
-  mutable fresh_var_counter : int;
 }
 
 let create ~globals () : analysis =
-  { signatures = Hashtbl.create 17; globals; fresh_var_counter = 0 }
+  { signatures = CoreIdent.Hf.create 17; globals }
 
 let callee_layout analysis fn : MemLayout.t option =
-  Option.map (fun s -> s.layout) (Hashtbl.find_opt analysis.signatures fn)
+  Option.map (fun s -> s.layout) (CoreIdent.Hf.find_opt analysis.signatures fn)
 
-let fresh an prefix : Level.t =
-  an.fresh_var_counter <- an.fresh_var_counter + 1;
-  Level.Poly (SS.singleton (Printf.sprintf "%s%d" prefix an.fresh_var_counter))
-
-let init_pre_env analysis ~stack_frame_cells cells : Env.t =
+let init_pre_env ~stack_frame_cells cells : Env.t =
   let env =
     List.fold_left
       (fun env cell ->
         Env.set env cell
           (if CS.mem cell stack_frame_cells then Level.Secret
-           else fresh analysis (Cell.name cell ^ "_")))
+           else Level.fresh (Cell.name cell)))
       Env.empty cells
   in
   let env = Env.set env (Cell.Memory Unknown) Level.Secret in
@@ -752,16 +785,20 @@ let init_pre_env analysis ~stack_frame_cells cells : Env.t =
 let string_of_level : Level.t -> string = function
   | Level.Public -> "public"
   | Level.Secret -> "secret"
-  | Level.Poly s -> "poly{" ^ String.concat "," (SS.elements s) ^ "}"
+  | Level.Poly s ->
+      let names =
+        List.map (fun (v : Prog.var) -> v.v_name) (Prog.Sv.elements s)
+      in
+      "poly{" ^ String.concat "," (List.sort String.compare names) ^ "}"
 
 let shown_cells (cells : Cell.t list) (s : signature) : Cell.t list * int =
-  let uses = Hashtbl.create 97 in
+  let uses = Prog.Hv.create 97 in
   let count : Level.t -> unit = function
     | Level.Poly vars ->
-        SS.iter
+        Prog.Sv.iter
           (fun v ->
-            Hashtbl.replace uses v
-              (1 + Option.value ~default:0 (Hashtbl.find_opt uses v)))
+            Prog.Hv.replace uses v
+              (1 + Option.value ~default:0 (Prog.Hv.find_opt uses v)))
           vars
     | Level.Public | Level.Secret -> ()
   in
@@ -770,14 +807,14 @@ let shown_cells (cells : Cell.t list) (s : signature) : Cell.t list * int =
       count (Env.get s.pre cell);
       Option.iter (fun post -> count (Env.get post cell)) s.post)
     cells;
-  let occurrences v = Option.value ~default:0 (Hashtbl.find_opt uses v) in
+  let occurrences v = Option.value ~default:0 (Prog.Hv.find_opt uses v) in
   let shown cell =
     match
       (Env.get s.pre cell, Option.map (fun p -> Env.get p cell) s.post)
     with
-    | Level.Poly pre, Some (Level.Poly post) when SS.equal pre post ->
-        SS.exists (fun v -> occurrences v > 2) pre
-    | Level.Poly pre, None -> SS.exists (fun v -> occurrences v > 1) pre
+    | Level.Poly pre, Some (Level.Poly post) when Prog.Sv.equal pre post ->
+        Prog.Sv.exists (fun v -> occurrences v > 2) pre
+    | Level.Poly pre, None -> Prog.Sv.exists (fun v -> occurrences v > 1) pre
     | _ -> true
   in
   let shown = List.filter shown cells in
@@ -1168,7 +1205,7 @@ struct
         (fun env cell -> Env.set env cell (syscall_ret_level o))
         env (syscall_ret_cells o)
 
-    let step fn_name labels ~exit accesses public_vars env i instr signatures :
+    let step f_name labels ~exit accesses public_vars env i instr signatures :
         (int * Env.t) list =
       let target lbl : int = LM.find lbl labels in
       let access : MemoryAccess.t = accesses.(i) in
@@ -1182,7 +1219,7 @@ struct
           [ (i + 1, ty_declassify_mem env access instr len) ]
       | SysCall o -> [ (i + 1, ty_syscall public_vars env access o) ]
       | JMP (fn, lbl) ->
-          if fn.CoreIdent.fn_name <> fn_name then
+          if not (CoreIdent.F.equal fn f_name) then
             error "jump to another function is not supported"
           else [ (target lbl, env) ]
       | Jcc (lbl, c) ->
@@ -1190,7 +1227,7 @@ struct
           [ (target lbl, env); (i + 1, env) ]
       | POPPC -> [ (exit, env) ]
       | CALL (fn, _) -> (
-          match Hashtbl.find_opt signatures fn.CoreIdent.fn_name with
+          match CoreIdent.Hf.find_opt signatures fn with
           | Some callee -> (
               List.iter (PublicVars.use public_vars env) Registers.rsp;
               match Calls.call_env public_vars env callee access.ac_bindings with
@@ -1214,7 +1251,8 @@ struct
       | Cell.Memory Unknown -> Types.CMem Types.MUnknown
       | Cell.Memory Global -> Types.CMem Types.MGlobal
 
-    (* Envs repeat the same cells at every index: share their conversion. *)
+    (* The same cells appear in every env of the oracle: convert each one once
+       and reuse the result, to save memory. *)
     let cells : Types.cell CM.t ref = ref CM.empty
 
     let cell (c : Cell.t) : Types.cell =
@@ -1225,35 +1263,21 @@ struct
           cells := CM.add c converted !cells;
           converted
 
-    (* Type variables are strings here and variables in Rocq. *)
-    let type_variables : (string, Prog.var) Hashtbl.t = Hashtbl.create 97
-
-    let type_variable (name : string) : Prog.var =
-      match Hashtbl.find_opt type_variables name with
-      | Some x -> x
-      | None ->
-          let x = Prog.V.mk name Const (Bty Int) Location._dummy [] in
-          Hashtbl.add type_variables name x;
-          x
-
     let level : Level.t -> Types.coq_Level = function
       | Level.Public -> Types.Public
       | Level.Secret -> Types.Secret
-      | Level.Poly vars ->
-          Types.Poly
-            (Conv.csv_of_sv
-               (SS.fold (fun v xs -> Prog.Sv.add (type_variable v) xs) vars
-                  Prog.Sv.empty))
+      | Level.Poly vars -> Types.Poly (Conv.csv_of_sv vars)
 
-    (* Envs repeat the same levels at every index: share their conversion. *)
-    let level_types : (Level.t, Types.ty) Hashtbl.t = Hashtbl.create 97
+    (* The same levels appear in every env of the oracle: convert each one once
+       and reuse the result, to save memory. *)
+    let level_types : Types.ty LevelMap.t ref = ref LevelMap.empty
 
     let level_type (l : Level.t) : Types.ty =
-      match Hashtbl.find_opt level_types l with
+      match LevelMap.find_opt l !level_types with
       | Some t -> t
       | None ->
           let t = Types.TyLvl (level l) in
-          Hashtbl.add level_types l t;
+          level_types := LevelMap.add l t !level_types;
           t
 
     (* TODO: this takes the return address to be in the same cells from entry
@@ -1298,16 +1322,16 @@ struct
       CM.fold
         (fun c l vars ->
           match l with
-          | Level.Poly vs when not (CS.mem c ret_addr) -> SS.union vs vars
+          | Level.Poly vs when not (CS.mem c ret_addr) -> Prog.Sv.union vs vars
           | Level.Poly _ | Level.Public | Level.Secret -> vars)
-        e SS.empty
-      |> SS.elements
-      |> List.map (fun v -> Conv.cvar_of_var (type_variable v))
+        e Prog.Sv.empty
+      |> Prog.Sv.elements
+      |> List.map Conv.cvar_of_var
 
-    let substitution (sigma : Level.t SM.t) : Types.coq_Level Var0.Mvar.t =
-      SM.fold
-        (fun v l m ->
-          Var0.Mvar.set m (Obj.magic (Conv.cvar_of_var (type_variable v))) (level l))
+    let substitution (sigma : Level.t Prog.Mv.t) :
+        Types.coq_Level Var0.Mvar.t =
+      Prog.Mv.fold
+        (fun v l m -> Var0.Mvar.set m (Obj.magic (Conv.cvar_of_var v)) (level l))
         sigma Var0.Mvar.empty
 
     (* Linearization puts the return label right after the call. *)
@@ -1319,27 +1343,16 @@ struct
       | Some (LABEL (_, lbl)) -> lbl
       | Some _ | None -> error "call without a return label"
 
-    (* The levels the type variables of the callee of the CALL at [i] stand
-       for, with the label the call returns to. An unreachable call has
-       none. *)
-    let call_tausf (callees_signatures : signature_hashtbl) body
-        (accesses : MemoryAccess.t array) (envs : Env.t option array) i instr :
+    (* Rocq names a call by the label it returns to. *)
+    let call_tausf body i (sigma : Level.t Prog.Mv.t option) :
         (Label.label * Types.coq_Level Var0.Mvar.t) option =
-      match instr.asmi_i, envs.(i) with
-      | CALL (fn, _), Some caller ->
-          Option.map
-            (fun callee ->
-              ( return_label body i,
-                substitution
-                  (Calls.infer_type_substitution (PublicVars.create ()) caller
-                     callee accesses.(i).ac_bindings) ))
-            (Hashtbl.find_opt callees_signatures fn.CoreIdent.fn_name)
-      | _ -> None
+      Option.map (fun sigma -> (return_label body i, substitution sigma)) sigma
 
-    (* [envs] has one env per instruction of [body], normalized like [s]. *)
-    let of_fundef (callees_signatures : signature_hashtbl)
-        (s : signature) ~(export : bool) body accesses
-        (envs : Env.t option array) : Types.fun_oracle =
+    (* [envs] and [substitutions] have one entry per instruction of [body];
+       the envs are normalized like [s]. *)
+    let of_fundef (s : signature) ~(export : bool) body accesses
+        (envs : Env.t option array)
+        (substitutions : Level.t Prog.Mv.t option array) : Types.fun_oracle =
       let ret_addr = ret_addr_cells body accesses in
       let env = env ~ret_addr ~ret_addr_ty:(ret_addr_ty ~ret_addr s.post) in
       let label_env i instr =
@@ -1356,26 +1369,25 @@ struct
         fo_tausf =
           List.filter_map Fun.id
             (Array.to_list
-               (Array.mapi (call_tausf callees_signatures body accesses envs) body)) }
+               (Array.mapi (call_tausf body) substitutions)) }
   end
 
   let arch_cells : Cell.t list =
     List.concat_map Registers.whole Arch.all_registers
 
   let ty_fundef analysis (f_name, f_def) : Types.fun_oracle =
-    let name = f_name.CoreIdent.fn_name in
     let body = Array.of_list f_def.asm_fd_body in
     let annots = Annots.of_body ~globals:analysis.globals body in
     let layout = MemLayout.of_annots (callee_layout analysis) annots in
     let accesses = MemoryAccess.resolve_all analysis.signatures layout annots in
     let cells = collect_cells arch_cells layout in
     let pre =
-      init_pre_env analysis
+      init_pre_env
         ~stack_frame_cells:(MemLayout.stack_frame_cells layout f_def) cells
     in
     let public_vars = PublicVars.create () in
     let step ~labels ~exit i env instr =
-      Instruction.step name labels ~exit accesses public_vars env i instr
+      Instruction.step f_name labels ~exit accesses public_vars env i instr
         analysis.signatures
     in
     let envs =
@@ -1387,9 +1399,10 @@ struct
     let f_sig =
       { layout; pre = PublicVars.apply public_vars pre; post = envs.(exit) }
     in
-    Hashtbl.replace analysis.signatures name f_sig;
-    CTOracle.of_fundef analysis.signatures f_sig
-      ~export:f_def.asm_fd_export body accesses (Array.sub envs 0 exit)
+    CoreIdent.Hf.replace analysis.signatures f_name f_sig;
+    CTOracle.of_fundef f_sig ~export:f_def.asm_fd_export body accesses
+      (Array.sub envs 0 exit)
+      (Calls.type_substitutions analysis.signatures body accesses envs)
 
   let signatures () :
       analysis
@@ -1424,7 +1437,7 @@ struct
       List.map
         (fun (name, _) ->
           (name.CoreIdent.fn_name,
-           Hashtbl.find_opt analysis.signatures name.CoreIdent.fn_name))
+           CoreIdent.Hf.find_opt analysis.signatures name))
         Program.prog.asm_funcs
     in
     pp_signatures arch_cells Format.err_formatter results;
