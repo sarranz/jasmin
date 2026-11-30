@@ -89,4 +89,5 @@ Separate Extraction
   riscv_params
   compiler
   wint_int
-  types.
+  types
+  ct_check.

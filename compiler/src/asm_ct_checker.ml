@@ -1426,13 +1426,29 @@ struct
       (callees_first Program.prog.asm_funcs);
     (analysis, List.rev !oracle, List.rev !errors)
 
+  (* proofs/ct/ct_check.v. TODO: a rejection only prints, until the Rocq
+     checker covers what the inference does. *)
   let annotations () : Types.prog_annot =
     List.map
       (fun (name, def) -> (name, Annots.fun_annot def))
       Program.prog.asm_funcs
 
+  let rocq_chk oracle : unit =
+    match
+      Ct_check.check_prog Arch_utils.arch Arch.asm_e._atoI Program.prog
+        (annotations ()) oracle
+    with
+    | exception CtTypeError msg ->
+        Format.eprintf "Rocq CT checker: fails@.%t@." msg
+    | Utils0.Ok () -> Format.eprintf "Rocq CT checker: ok@."
+    | Utils0.Error e ->
+        let e = Conv.error_of_cerror (Printer.pp_err ~debug:false) e in
+        Format.eprintf "%a@." Utils.pp_hierror
+          { e with err_kind = "Rocq CT checker: fails";
+                   err_sub_kind = None }
+
   let chk () : unit =
-    let analysis, _oracle, errors = signatures () in
+    let analysis, oracle, errors = signatures () in
     let results =
       List.map
         (fun (name, _) ->
@@ -1442,7 +1458,7 @@ struct
     in
     pp_signatures arch_cells Format.err_formatter results;
     match errors with
-    | [] -> ()
+    | [] -> rocq_chk oracle
     | [ msg ] ->
         Utils.hierror ~loc:Utils.Lnone ~kind:"constant-time checker" "%t" msg
     | _ ->

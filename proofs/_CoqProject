@@ -154,6 +154,7 @@ compiler/x86_stack_zeroization.v
 compiler/x86_stack_zeroization_proof.v
 compiler/x86.v
 ct/constant_time.v
+ct/ct_check.v
 ct/types.v
 itrees/it_exec.v
 itrees/rec_facts.v
