@@ -116,7 +116,8 @@ let rec live_ranges_instr_r d_acc =
      let d_acc = live_ranges_stmt d_acc s1 in
      let d_acc = live_ranges_stmt d_acc s2 in
      d_acc
-  | Cfor _ -> assert false
+  | Cfor (FIrange _, _) -> assert false
+  | Cfor (FIrepeat _, s) -> live_ranges_stmt d_acc s
 and live_ranges_instr (d, acc) { i_desc ; i_info = before, after } =
   let acc = process_live_info d acc before in
   let d, acc = live_ranges_instr_r (d + 1, acc) i_desc in
@@ -215,7 +216,8 @@ let classes_alignment (onfun : funname -> param_info option list) (gtbl: alignme
     | Copn(xs,_,_,es) | Csyscall(xs,_,es) -> add_lvs ~loc xs; add_es ~loc es
     | Cassert _ -> assert false (* used after remove_assert *)
     | Cif(e, _, _) | Cwhile (_, _, e, _, _) -> add_e ~loc e
-    | Cfor _ -> assert false
+    | Cfor (FIrange _, _) -> assert false
+    | Cfor (FIrepeat e, _) -> add_e ~loc e
     | Ccall(xs, fn, es) ->
       add_lvs ~loc xs;
       calls := Sf.add fn !calls;

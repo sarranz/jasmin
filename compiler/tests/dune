@@ -31,3 +31,8 @@
   (applies_to stos)
   (deps
     success/x86-64/stos.jazz))
+
+(cram
+  (applies_to repeat-frontend)
+  (deps
+    success/frontend/riscv/repeat.jazz))

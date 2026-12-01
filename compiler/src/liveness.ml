@@ -20,13 +20,15 @@ let weak_dep_lv s = function
   | Lasub(_, _, _, x, e) -> Sv.add (L.unloc x) (Sv.union (vars_e e) s)
 
 (** Same as [weak_dep_lv], for a list of destinations.
-The [written] flag is used to avoid introducing unnecessary conflicts. Variables
-used to compute memory addresses are added only if there is a variable being
-written before the address evaluates. For example, in
+The [written] flag is used to avoid introducing unnecessary conflicts.
+Destinations are written from left to right, so the variables used to compute a
+memory address or an array index are added only if a destination to their left
+writes a variable. For example, [x] and [y] need not conflict in
     [x], y = e;
-there is no need for [x] and [y] to conflict, but in
+but they must in
     y, [x] = e;
-they need to. Same for [[x], y[i] = e;] and [y[i], [x] = e;]. [written] tracks
+Similarly, [i] and [z] need not conflict in [t[i], z = e;], but they must in
+[z, t[i] = e;]. The destination array itself is always added. [written] tracks
 writes to any variable as an overapproximation. *)
 let weak_dep_lvs s lvs =
   let weak (written, s) lv =
@@ -72,14 +74,23 @@ and live_d weak d (s_o: Sv.t) =
     let s2, c2 = live_c weak c2 s_o in
     Sv.union (vars_e e) (Sv.union s1 s2), s_o, Cif(e, c1, c2)
 
-  | Cfor (x, (_dir, e1, e2 as r), c) ->
+  | Cfor (fi, c) ->
     let rec loop s_o =
       let s_i, c = live_c weak c s_o in
-      let s_i = Sv.remove (L.unloc x) s_i in
+      let s_i =
+        match fi with
+        | FIrange (x, _, _, _) -> Sv.remove (L.unloc x) s_i
+        | FIrepeat _ -> s_i
+      in
       if Sv.subset s_i s_o then s_o, c
       else loop (Sv.union s_i s_o) in
     let s_i, c = loop s_o in
-    Sv.union (vars_es [ e1; e2 ]) s_i, s_o, Cfor (x, r, c)
+    let vs =
+      match fi with
+      | FIrange (_, _, e1, e2) -> vars_es [ e1; e2 ]
+      | FIrepeat e -> vars_e e
+    in
+    Sv.union vs s_i, s_o, Cfor (fi, c)
 
   | Cwhile(a, c, e, (info, _), c') ->
     let ve = (vars_e e) in
@@ -146,7 +157,7 @@ let rec conflicts_i cf i =
   match i.i_desc with
   | Cassgn _ | Copn _ | Csyscall _ | Ccall _ | Cassert _ ->
     merge_class cf s2
-  | Cfor( _, _, c) ->
+  | Cfor( _, c) ->
     conflicts_c (merge_class cf s2) c
   | Cif(_, c1, c2) | Cwhile(_, c1, _, _, c2) ->
     conflicts_c (conflicts_c (merge_class cf s2) c1) c2

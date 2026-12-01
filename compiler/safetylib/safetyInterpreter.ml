@@ -545,7 +545,8 @@ let safe_instr pd asmOp ginstr = match ginstr.i_desc with
   | Cif(e, _, _) -> safe_e e
   | Cwhile(_, _, _, _, _) -> []       (* We check the while condition later. *)
   | Ccall(lvs, _, es) | Csyscall(lvs, _, es) -> safe_lvals lvs @ safe_es es
-  | Cfor (_, (_, e1, e2), _) -> safe_es [e1;e2]
+  | Cfor (FIrange (_, _, e1, e2), _) -> safe_es [e1;e2]
+  | Cfor (FIrepeat e, _) -> safe_e e
 
 let safe_return main_decl =
   List.fold_left (fun acc v -> safe_var v @ acc) [] main_decl.f_ret
@@ -1360,7 +1361,8 @@ end = struct
       | Cassert(_, e)           -> nm_a vs_for e
       | Cif (e, st, st')        ->
         nm_e vs_for e && nm_stmt vs_for st && nm_stmt vs_for st'
-      | Cfor (i, _, st)         -> nm_stmt (i :: vs_for) st
+      | Cfor (FIrange (i, _, _, _), st) -> nm_stmt (i :: vs_for) st
+      | Cfor (FIrepeat _, st)   -> nm_stmt vs_for st
       | Cwhile (_, st1, e, _, st2) ->
         nm_e vs_for e && nm_stmt vs_for st1 && nm_stmt vs_for st2
       | Ccall (lvs, fn, es)  ->
@@ -1828,7 +1830,12 @@ end = struct
 
         return_call state callsite fstate lvs
 
-      | Cfor(i, (d,e1,e2), c) ->
+      | Cfor(FIrepeat _, _) ->
+        hierror ~loc:(Lone ginstr.i_loc.L.base_loc)
+          ~kind:"safety checker"
+          "repeat loops are not supported by the safety checker"
+
+      | Cfor(FIrange (i, d, e1, e2), c) ->
         let prog_pt = ginstr.i_loc in
         (match AbsExpr.aeval_cst_int state.abs e1,
               AbsExpr.aeval_cst_int state.abs e2 with

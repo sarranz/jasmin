@@ -102,8 +102,8 @@ Fixpoint toec_cast_i (i : instr) : instr :=
           Ccall (map toec_cast_lv xs) f (toec_cast_es (fun_tyin f) es)
       | Cassert a => Cassert (a.1, toec_cast_ea a.2)
       | Cif e c1 c2 => Cif (toec_cast_te abool e) (rec_c c1) (rec_c c2)
-      | Cfor x (d, lo, hi) c =>
-          Cfor x (d, toec_cast_te aint lo, toec_cast_te aint hi) (rec_c c)
+      | Cfor fi c =>
+          Cfor (map_pexpr_fi (toec_cast_te aint) fi) (rec_c c)
       | Cwhile a c1 e ii c2 =>
           Cwhile a (rec_c c1) (toec_cast_te abool e) ii (rec_c c2)
       end

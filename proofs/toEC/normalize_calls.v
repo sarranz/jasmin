@@ -227,9 +227,9 @@ Fixpoint normalize_calls_i (i : instr) : cexec cmd :=
     Let c1 := nc_c c1 in
     Let c2 := nc_c c2 in
     ok [:: MkI ii (Cif e c1 c2)]
-  | Cfor x r c =>
+  | Cfor fi c =>
     Let c := nc_c c in
-    ok [:: MkI ii (Cfor x r c)]
+    ok [:: MkI ii (Cfor fi c)]
   | Cwhile al c1 e info c2 =>
     Let c1 := nc_c c1 in
     Let c2 := nc_c c2 in

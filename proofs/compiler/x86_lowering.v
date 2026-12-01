@@ -598,8 +598,8 @@ Fixpoint lower_i (i:instr) : cmd :=
   | Cif e c1 c2  =>
      let '(pre, e) := lower_condition (var_info_of_ii ii) e in
        map (MkI ii) (rcons pre (Cif e (List.flat_map lower_i c1) (List.flat_map lower_i c2)))
-  | Cfor v (d, lo, hi) c =>
-     [:: MkI ii (Cfor v (d, lo, hi) (List.flat_map lower_i c))]
+  | Cfor fi c =>
+     [:: MkI ii (Cfor fi (List.flat_map lower_i c))]
   | Cwhile a c e info c' =>
      let '(pre, e) := lower_condition (var_info_of_ii info) e in
        map (MkI ii) [:: Cwhile a ((List.flat_map lower_i c) ++ map (MkI info) pre) e info (List.flat_map lower_i c')]

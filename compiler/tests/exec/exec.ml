@@ -83,3 +83,30 @@ let () =
   List.iter
     (fun f -> exec prog mem f [])
     [ "stos8"; "stos16"; "stos32"; "stos64"; "stos_twice" ]
+
+let () =
+  let prog = load_file "repeat.jazz" in
+  List.iter
+    (fun f -> exec prog [] f [])
+    [
+      "repeat_multi";
+      "repeat_nested";
+      "repeat_var";
+      "repeat_count_once";
+      "repeat_in_for";
+      "repeat_if_while";
+      "repeat_call";
+    ]
+
+let () =
+  let prog = load_file "rep_stos.jazz" in
+  let mem = [ (Z.of_int 0x1000, Z.of_int 16) ] in
+  List.iter
+    (fun f -> exec prog mem f [])
+    [
+      "rep_stos8";
+      "rep_stos16";
+      "rep_stos32";
+      "rep_stos64";
+      "rep_stos_twice";
+    ]

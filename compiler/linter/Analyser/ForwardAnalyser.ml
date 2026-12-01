@@ -142,7 +142,8 @@ module Make (Logic : Logic) : S with type domain = Logic.domain = struct
                 loop_annotation
           in
           if Annotation.included loop_annotation in_annotation Logic.included then
-            (Cfor (variable, range, body), out_annotation)
+            let dir, lo, hi = range in
+            (Cfor (FIrange (variable, dir, lo, hi), body), out_annotation)
           else
             loop (Annotation.merge loop_annotation in_annotation Logic.merge)
       in
@@ -150,6 +151,23 @@ module Make (Logic : Logic) : S with type domain = Logic.domain = struct
       let out_annotation = Annotation.bind annotation (Logic.forget proxy_var) in
       (body, out_annotation)
       (* Should we really remove the proxy_var ?*)
+
+  (**
+  Analysis of repeat loop: the body is analysed until the annotation at the
+  beginning of the body is stable.
+  *)
+  and analyse_repeat
+      (count : expr)
+      (body : ('info, 'asm) stmt)
+      (domain : annot) : (annot, 'asm) instr_r * annot =
+      let rec loop (in_annotation : annot) =
+          let body, annotation = analyse_stmt body in_annotation in
+          if Annotation.included annotation in_annotation Logic.included then
+            (Cfor (FIrepeat count, body), annotation)
+          else
+            loop (Annotation.merge annotation in_annotation Logic.merge)
+      in
+      loop domain
 
   (**
   Analysis of while loop
@@ -196,7 +214,9 @@ module Make (Logic : Logic) : S with type domain = Logic.domain = struct
           let th, annotation_th = analyse_stmt th annotation_th in
           let el, annotation_el = analyse_stmt el annotation_el in
           (Cif (expr, th, el), Annotation.merge annotation_th annotation_el Logic.merge)
-      | Cfor (var, range, bloc) -> analyse_for loc var range bloc annotation
+      | Cfor (FIrange (var, dir, lo, hi), bloc) ->
+          analyse_for loc var (dir, lo, hi) bloc annotation
+      | Cfor (FIrepeat count, bloc) -> analyse_repeat count bloc annotation
       | Cwhile (align, b1, cond, info, b2) -> analyse_while align cond info b1 b2 annotation
 
   and analyse_instr (in_annotation : annot) (instr : ('info, 'asm) instr) :

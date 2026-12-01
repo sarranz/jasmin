@@ -59,10 +59,15 @@ let rec spill_all_i strategy i =
           i_desc = Cif (e, spill_all_c strategy c1, spill_all_c strategy c2);
         };
       ]
-  | Cfor (x, (d, e1, e2), c) ->
+  | Cfor ((FIrange (_, _, e1, e2) as fi), c) ->
       [
         op Unspill (vars_es [ e1; e2 ]);
-        { i with i_desc = Cfor (x, (d, e1, e2), spill_all_c strategy c) };
+        { i with i_desc = Cfor (fi, spill_all_c strategy c) };
+      ]
+  | Cfor ((FIrepeat e as fi), c) ->
+      [
+        op Unspill (vars_e e);
+        { i with i_desc = Cfor (fi, spill_all_c strategy c) };
       ]
   | Cwhile (al, c1, e, ei, c2) ->
       [

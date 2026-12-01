@@ -165,12 +165,35 @@ Fixpoint sem_pexpr (s:estate) (e : pexpr) : exec value :=
 
 Definition sem_pexprs s := mapM (sem_pexpr s).
 
+Definition sem_pexpr_int (s : estate) (e : pexpr) : exec Z :=
+  sem_pexpr s e >>= to_int.
+
+(* The values taken by the successive iterations of a [for] instruction. A
+   [repeat] must run at least once; its values are only used to count the
+   iterations. *)
+Definition sem_fi (s : estate) (fi : for_iteration) : exec (seq Z) :=
+  match fi with
+  | FIrange _ d lo hi =>
+    Let vlo := sem_pexpr_int s lo in
+    Let vhi := sem_pexpr_int s hi in
+    ok (wrange d vlo vhi)
+  | FIrepeat e =>
+    Let z := sem_pexpr_int s e in
+    Let _ := assert (0 <? z) ErrSemUndef in
+    ok (ziota 0 z)
+  end.
+
 Definition write_var (x:var_i) (v:value) (s:estate) : exec estate :=
   Let vm := set_var s.(evm) x v in
   ok (with_vm s vm).
 
 Definition write_vars xs vs s :=
   fold2 ErrType write_var xs vs s.
+
+(* Set up one iteration of a loop: the iterator, if any, gets the value. *)
+Definition init_iteration (ox : option var_i) (z : Z) (s : estate) :
+  exec estate :=
+  if ox is Some x then write_var x (Vint z) s else ok s.
 
 Definition write_none (s : estate) ty v :=
   Let _ := assert (truncatable ty v) ErrType in

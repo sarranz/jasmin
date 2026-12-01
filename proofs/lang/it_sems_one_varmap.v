@@ -268,7 +268,7 @@ with isem_ir (p : sprog) (i : instr_r) (s : estate) : itree E (Sv.t * estate) :=
     Ret (Sv.union fs.1 (fd_tmp_call p fn), kill_tmp_call p fn fs.2)
 
   | Cassert _ => Exception.throw ErrSemUndef
-  | Cfor _ _ _ => Exception.throw ErrSemUndef
+  | Cfor _ _ => Exception.throw ErrSemUndef
   end.
 
 Definition isem_cmd (p:sprog) c s :=

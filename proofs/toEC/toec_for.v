@@ -26,6 +26,12 @@ Definition fresh_loop_counter (x : var) ii : var_i :=
   let name := fresh_var_ident (Ident.id_kind x.(vname)) ii (Ident.id_name x.(vname)) (vtype x) in
   {| v_var := Var (vtype x) name ; v_info := var_info_of_ii ii |}.
 
+(* The counter of a repeat loop, which has no iterator, once it is turned into a
+   loop over a range. *)
+Definition fresh_repeat_counter ii : var_i :=
+  let name := fresh_var_ident (Reg (Normal, Direct)) ii "repeat_counter" aint in
+  {| v_var := Var aint name ; v_info := var_info_of_ii ii |}.
+
 Fixpoint toec_for_i (V : Sv.t) (i : instr) : cexec instr :=
   let ec_for_c := mapM (toec_for_i V) in
   let 'MkI ii ir := i in
@@ -41,17 +47,23 @@ Fixpoint toec_for_i (V : Sv.t) (i : instr) : cexec instr :=
         Let c1 := ec_for_c c1 in
         Let c2 := ec_for_c c2 in
         ok (Cwhile a c1 e ii c2)
-    | Cfor x r c =>
+    | Cfor (FIrange x d lo hi) c =>
         if ~~ Sv.mem (v_var x) (write_c c) then
           Let c := ec_for_c c in
-          ok (Cfor x r c)
+          ok (Cfor (FIrange x d lo hi) c)
         else
           let x' := fresh_loop_counter x ii in
           Let c := ec_for_c c in
           let assgn := Cassgn (Lvar x) AT_inline (vtype x') (Plvar x') in
           let err := (pp_internal_error_s_at "ec_loop" ii "fresh variable not fresh") in
           assert (~~ Sv.mem (v_var x') V) err
-            >> ok (Cfor x' r (MkI ii assgn :: c))
+            >> ok (Cfor (FIrange x' d lo hi) (MkI ii assgn :: c))
+    | Cfor (FIrepeat e) c =>
+        let r := fresh_repeat_counter ii in
+        Let c := ec_for_c c in
+        let err := (pp_internal_error_s_at "ec_loop" ii "fresh variable not fresh") in
+        assert (~~ Sv.mem (v_var r) V) err
+          >> ok (Cfor (FIrange r UpTo (Pconst 0) e) c)
     end
   in ok (MkI ii ir').
 

@@ -58,7 +58,7 @@ and iac_instr_r pd gd loc ir =
           Copn([x], t, Sopn.Opseudo_op op, [e])
     end
   | Cif (b, th, el) -> Cif (b, iac_stmt pd gd th, iac_stmt pd gd el)
-  | Cfor (i, r, s) -> Cfor (i, r, iac_stmt pd gd s)
+  | Cfor (fi, s) -> Cfor (fi, iac_stmt pd gd s)
   | Cwhile (a, c1, t, info, c2) -> Cwhile (a, iac_stmt pd gd c1, t, info, iac_stmt pd gd c2)
   | Copn (xs,t,o,es) ->
 

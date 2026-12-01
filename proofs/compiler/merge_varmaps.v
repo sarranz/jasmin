@@ -66,7 +66,7 @@ Section WRITE1.
     | Csyscall xs o _ => vrvs_rec (Sv.union s syscall_kill) (to_lvals (syscall_sig o).(scs_vout))
     | Cassert _       => s
     | Cif   _ c1 c2   => foldl write_I_rec (foldl write_I_rec s c2) c1
-    | Cfor  x _ c     => foldl write_I_rec (Sv.add x s) c
+    | Cfor  fi c      => foldl write_I_rec (write_fi_rec s fi) c
     | Cwhile _ c _ _ c' => foldl write_I_rec (foldl write_I_rec s c') c
     | Ccall _ fn _    => Sv.union s (writefun_ra_call fn)
     end
@@ -178,7 +178,7 @@ Section CHECK.
       Let D1 := check_c (check_i sz) D c1 in
       Let D2 := check_c (check_i sz) D c2 in
       ok (Sv.union D1 D2)
-    | Cfor _ _ _ =>
+    | Cfor _ _ =>
       Error (E.internal_error ii "for loop should be unrolled")
     | Cwhile _ c e _ c' =>
       if is_false e then check_c (check_i sz) D c

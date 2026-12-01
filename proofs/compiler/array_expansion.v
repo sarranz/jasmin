@@ -287,12 +287,17 @@ Fixpoint expand_i (m : t) (i : instr) : cexec instr :=
     Let c2 := mapM (expand_i m) c2 in 
     ok (MkI ii (Cif b c1 c2))
 
-  | Cfor x (dir, e1, e2) c =>
-    Let _  := add_iinfo ii (assert (Sv.mem x m.(svars)) (reg_ierror x "reg array as a variable of a for loop")) in
-    Let e1 := add_iinfo ii (expand_e m e1) in
-    Let e2 := add_iinfo ii (expand_e m e2) in
-    Let c  := mapM (expand_i m) c in 
-    ok (MkI ii (Cfor x (dir, e1, e2) c))
+  | Cfor fi c =>
+    let iterator_ok := Sv.subset (sv_of_ovar_i (iterator_of_fi fi)) m.(svars) in
+    let iterator_error :=
+      let msg := "reg array as a variable of a for loop"%string in
+      if iterator_of_fi fi is Some x then reg_ierror x msg
+      else reg_ierror_no_var msg
+    in
+    Let _  := add_iinfo ii (assert iterator_ok iterator_error) in
+    Let fi := add_iinfo ii (mapM_pexpr_fi (expand_e m) fi) in
+    Let c  := mapM (expand_i m) c in
+    ok (MkI ii (Cfor fi c))
 
   | Cwhile a c e info c' =>
     Let e  := add_iinfo ii (expand_e m e) in

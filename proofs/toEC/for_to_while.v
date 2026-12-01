@@ -33,6 +33,9 @@ Module Import E.
   Definition written_index_error (ii : instr_info) :=
     pp_internal_error_s_at pass ii "the index of the loop is written by its body".
 
+  Definition repeat_error (ii : instr_info) :=
+    pp_internal_error_s_at pass ii "repeat loop not removed".
+
 End E.
 
 Section FOR_TO_WHILE.
@@ -118,7 +121,9 @@ Fixpoint for_to_while_i (V : Sv.t) (i : instr) (s : Sv.t) {struct i} :
     let: (s2, c2) := sc2 in
     ok (read_e_rec (Sv.union s1 s2) b, [:: MkI ii (Cif b c1 c2)])
 
-  | Cfor x (d, e1, e2) c =>
+  | Cfor (FIrepeat _) _ => Error (E.repeat_error ii)
+
+  | Cfor (FIrange x d e1 e2) c =>
     let W := write_c c in
     Let _ := assert (~~ Sv.mem x W) (E.written_index_error ii) in
     (* the bound read at each iteration *)

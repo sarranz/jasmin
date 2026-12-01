@@ -2209,7 +2209,7 @@ and used_func_i used i =
   match i.i_desc with
   | Cassgn _ | Copn _ | Csyscall _ | Cassert _ -> used
   | Cif (_,c1,c2)     -> used_func_c (used_func_c used c1) c2
-  | Cfor(_,_,c)       -> used_func_c used c
+  | Cfor(_,c)         -> used_func_c used c
   | Cwhile(_, c1, _, _, c2) -> used_func_c (used_func_c used c1) c2
   | Ccall (_,f,_)   -> Ss.add f.fn_name used
 

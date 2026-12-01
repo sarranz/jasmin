@@ -1813,7 +1813,17 @@ Fixpoint alloc_i sao (trmap:table*region_map) (i: instr) : cexec (table * region
     Let ri := add_iinfo ii (alloc_call sao rmap rs fn es) in
     ok (table, ri.1, [::MkI ii ri.2])
 
-  | Cfor _ _ _  => Error (pp_at_ii ii (stk_ierror_no_var "don't deal with for loop"))
+  | Cfor (FIrange _ _ _ _) _ =>
+    Error (pp_at_ii ii (stk_ierror_no_var "don't deal with for loop"))
+
+  | Cfor (FIrepeat e) c =>
+    Let e := add_iinfo ii (alloc_e rmap e aint) in
+    let check_c table rmap :=
+      Let: (table2, rmap2, c) := fmapM (alloc_i sao) (table, rmap) c in
+      ok ((table, rmap), (table2, rmap2), (e, [::], c))
+    in
+    Let: (table, rmap, (e, _, c)) := loop2 ii check_c loop_counter table rmap in
+    ok (table, rmap, [:: MkI ii (Cfor (FIrepeat e) (flatten c))])
 
   end.
 
@@ -2066,6 +2076,7 @@ Definition alloc_fd P p_extra mglob (local_alloc: funname -> stk_alloc_oracle_t)
         sf_stk_extra_sz := sao.(sao_extra_size);
         sf_stk_max := sao.(sao_max_size);
         sf_max_call_depth := sao.(sao_max_call_depth);
+        sf_max_loop_depth := 0%Z;
         sf_to_save := sao.(sao_to_save);
         sf_save_stack := sao.(sao_rsp);
         sf_return_address := sao.(sao_return_address);

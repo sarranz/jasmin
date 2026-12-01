@@ -30,9 +30,6 @@ let exn_exec (ii:instr_info) (r: 't exec) =
   | Ok r -> r
   | Error e -> raise (Eval_error(ii, e))
 
-let of_val_z ii v : coq_Z =
-  Obj.magic (exn_exec ii (of_val Coq_cint v))
-
 let of_val_b ii v : bool =
   Obj.magic (exn_exec ii (of_val Coq_cbool v))
 
@@ -41,7 +38,7 @@ type 'asm stack =
   | Sempty of instr_info * 'asm fundef * value list
   | Scall of
       instr_info * 'asm fundef * value list * lval list * Vm.t * 'asm instr list * 'asm stack
-  | Sfor of instr_info * var_i * coq_Z list * 'asm instr list * 'asm instr list * 'asm stack
+  | Sfor of instr_info * var_i option * coq_Z list * 'asm instr list * 'asm instr list * 'asm stack
 
 type ('syscall_state, 'asm) state =
   { s_prog : 'asm prog;
@@ -99,7 +96,7 @@ let return ep spp s =
     match ws with
     | [] -> { s with s_cmd = c; s_stk = stk }
     | w::ws ->
-      let s1 = exn_exec ii (write_var nosubword ep true i (Vint w) s.s_estate) in
+      let s1 = exn_exec ii (init_iteration nosubword ep true i w s.s_estate) in
       { s with s_cmd = body;
                s_estate = s1;
                s_stk = Sfor(ii, i, ws, body, c, stk) }
@@ -139,12 +136,10 @@ let small_step1 ep spp sip s =
       let c = (if b then c1 else c2) @ c in
       { s with s_cmd = c }
 
-    | Cfor (i,((d,lo),hi), body) ->
-      let vlo = of_val_z ii (exn_exec ii (sem_pexpr nosubword ep spp Utils0.partial true gd s1 lo)) in
-      let vhi = of_val_z ii (exn_exec ii (sem_pexpr nosubword ep spp Utils0.partial true gd s1 hi)) in
-      let rng = wrange d vlo vhi in
+    | Cfor (fi, body) ->
+      let rng = exn_exec ii (sem_fi nosubword ep spp Utils0.partial true gd s1 fi) in
       let s =
-        {s with s_cmd = []; s_stk = Sfor(ii, i, rng, body, c, s.s_stk) } in
+        {s with s_cmd = []; s_stk = Sfor(ii, iterator_of_fi fi, rng, body, c, s.s_stk) } in
       return ep spp s
 
     | Cwhile (_, c1, e, _, c2) ->
