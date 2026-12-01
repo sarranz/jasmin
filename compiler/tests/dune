@@ -26,3 +26,8 @@
   (applies_to comments)
   (deps
     success/common/comment_annotations.jazz))
+
+(cram
+  (applies_to stos)
+  (deps
+    success/x86-64/stos.jazz))

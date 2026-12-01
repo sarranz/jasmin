@@ -135,6 +135,18 @@ abbrev [-printing] XCHG_32 (x y:W32.t) = swap_ x y.
 abbrev [-printing] XCHG_64 (x y:W64.t) = swap_ x y.
 
 (* ------------------------------------------------------------------- *)
+(*
+| STOS   of wsize              (* store string: store at [rdi], advance rdi *)
+*)
+
+(* The results are the word to store and the new destination pointer. The
+   direction flag is assumed to be clear. *)
+op STOS_8  (x:W8.t)  (p:W64.t) = (x, p + W64.of_int 1).
+op STOS_16 (x:W16.t) (p:W64.t) = (x, p + W64.of_int 2).
+op STOS_32 (x:W32.t) (p:W64.t) = (x, p + W64.of_int 4).
+op STOS_64 (x:W64.t) (p:W64.t) = (x, p + W64.of_int 8).
+
+(* ------------------------------------------------------------------- *)
 
 
 

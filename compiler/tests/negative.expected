@@ -2363,6 +2363,16 @@ RAX = RAX <<64u RAX
 Is there an instruction in the target architecture that can implement it?
 More information may be found online: https://jasmin-lang.readthedocs.io/en/stable/misc/faq.html#linearization
 
+fail/x86-64/stos_bad_addr.jazz:
+
+"fail/x86-64/stos_bad_addr.jazz", line 3 (2-33):
+compilation error in function stos_bad_addr:
+asmgen: instruction STOS_8 is given an unencodable address as an argument:
+  [:u8 RDI +64u (64u) 1]
+Allowed args are:
+  mem
+    mem: [RDI]
+
 fail/x86-64/string.jazz:
 
 "fail/x86-64/string.jazz", line 1 (10-16): ill-formed string (scanf: bad input at char number 3: illegal escape character 'g')
@@ -2432,4 +2442,4 @@ Statistics:
 	Parsing:     8
 	Typing:      0
 	Asm print:   1
-	Compile:   273
+	Compile:   274

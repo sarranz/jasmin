@@ -73,6 +73,7 @@ let pp_ext = function
  | PP_iname2(s,ws1,ws2) -> pp_iname2_ext s ws1 ws2
  | PP_viname(_ve,_long)   -> assert false
  | PP_viname2(_ve1, _ve2) -> assert false
+ | PP_istring _ws         -> assert false (* Only on x86. *)
  | PP_ct _ct              -> assert false
 
 let pp_name_ext pp_op =

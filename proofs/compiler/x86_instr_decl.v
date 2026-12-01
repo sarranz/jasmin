@@ -19,6 +19,7 @@ Variant x86_op : Type :=
 | MOVZX  of wsize & wsize      (* zero-extend *)
 | CMOVcc of wsize              (* conditional copy *)
 | XCHG   of wsize              (* exchanges the contents of two operands *)
+| STOS   of wsize              (* store string: store at [rdi], advance rdi *)
 
   (* Arithmetic *)
 | ADD    of wsize                  (* add unsigned / signed *)
@@ -599,12 +600,12 @@ Definition pp_cqo sz (args: asm_args) :=
 Definition c := [::CAcond].
 Definition r := [:: CAreg].
 Definition rx := [:: CAregx].
-Definition m := [:: CAmem tt].
+Definition m := [:: CAmem CAmemC_x86_any].
 Definition i sz := [:: CAimm None sz].
-Definition rm := [:: CAreg; CAmem tt].
-Definition rxm := [:: CAregx; CAmem tt].
+Definition rm := [:: CAreg; CAmem CAmemC_x86_any].
+Definition rxm := [:: CAregx; CAmem CAmemC_x86_any].
 
-Definition rmi sz := [:: CAreg; CAmem tt; CAimm None sz].
+Definition rmi sz := [:: CAreg; CAmem CAmemC_x86_any; CAimm None sz].
 Definition ri  sz := [:: CAreg; CAimm None sz].
 
 Definition m_r := [:: m; r].
@@ -614,8 +615,8 @@ Definition r_rmi sz := [:: r; rmi sz].
 Definition m_ri sz := [:: m; ri sz].
 
 Definition xmm := [:: CAxmm ].
-Definition xmmm := [:: CAxmm; CAmem tt].
-Definition xmmmi sz := [:: CAxmm; CAmem tt; CAimm None sz].
+Definition xmmm := [:: CAxmm; CAmem CAmemC_x86_any].
+Definition xmmmi sz := [:: CAxmm; CAmem CAmemC_x86_any; CAimm None sz].
 
 Definition xmm_xmmm := [::xmm; xmmm].
 Definition xmmm_xmm := [::xmmm; xmm].
@@ -725,6 +726,44 @@ Definition x86_XCHG sz (v1 v2: word sz) : tpl (w2_ty sz sz) :=
 Definition Ox86_XCHG_instr :=
   let name := "XCHG"%string in
   ( (fun sz => mk_instr_safe (pp_sz name sz) (w2_ty sz sz) (w2_ty sz sz) [:: Eu 0; Eu 1] [:: Eu 0; Eu 1] (reg_msb_flag sz) (@x86_XCHG sz) check_xchg 2 (size_8_64 sz) NOT_DOIT (pp_name "xchg" sz)), (name, primP XCHG)).
+
+(* STOS stores the low bits of RAX at the address in RDI, then adds the size of
+   the access in bytes to RDI. The direction flag is not modeled: it is assumed
+   to be clear (as the calling conventions require), hence RDI is increased.
+   The memory operand is not printed: it must be exactly [RDI]. It comes first
+   in the outputs, so that its address is computed with the old value of RDI. *)
+Definition check_stos : i_args_kinds := [:: [:: [:: CAmem (CAmemC_x86_base RDI) ]]].
+
+Definition x86_STOS sz (v: word sz) (p: word Uptr) : tpl (w2_ty sz Uptr) :=
+  (v, (p + wrepr Uptr (wsize_size sz))%w).
+
+Definition pp_stos sz (_: asm_args) :=
+  {| pp_aop_name := "stos";
+     pp_aop_ext  := PP_istring sz;
+     pp_aop_args := [::]; |}.
+
+Definition Ox86_STOS_instr :=
+  let name := "STOS"%string in
+  ((fun sz =>
+      mk_instr
+        (pp_sz name sz) (* Jasmin name *)
+        (w2_ty sz Uptr) (* args type *)
+        (w2_ty sz Uptr) (* result type *)
+        [:: R RAX; R RDI ] (* args *)
+        [:: Eu 0; R RDI ] (* results *)
+        MSB_MERGE (* no zero-extension of the results *)
+        (@x86_STOS sz) (* semantics *)
+        (init_all_true 2)
+        check_stos
+        1 (* nargs *)
+        [::]
+        ErrSemUndef
+        (size_8_64 sz)
+        NOT_DOIT
+        (pp_stos sz) (* asm pretty-print *)
+        refl_equal
+   , (name, prim_8_64 STOS)) (* jasmin concrete syntax *)
+  ).
 
 Definition c_r_rm := [:: c; r; rm].
 
@@ -2207,6 +2246,7 @@ Definition x86_instr_desc o : instr_desc_t :=
   | MOVZX sz sz'       => Ox86_MOVZX_instr.1 sz sz'
   | CMOVcc sz          => Ox86_CMOVcc_instr.1 sz
   | XCHG sz            => Ox86_XCHG_instr.1 sz
+  | STOS sz            => Ox86_STOS_instr.1 sz
   | BSWAP sz           => Ox86_BSWAP_instr.1 sz
   | POPCNT sz          => Ox86_POPCNT_instr.1 sz
   | BTR sz             => Ox86_BTR_instr.1 sz
@@ -2365,6 +2405,7 @@ Definition x86_prim_string :=
    Ox86_MOVZX_instr.2;
    Ox86_CMOVcc_instr.2;
    Ox86_XCHG_instr.2;
+   Ox86_STOS_instr.2;
    Ox86_BSWAP_instr.2;
    Ox86_POPCNT_instr.2;
    Ox86_BTR_instr.2;

@@ -56,9 +56,9 @@ Definition rtype {t T} `{ToString t T} := t.
    Memory-argument conditions work the same way: every memory operand
    carries a [camem_cond], and [check_CAmem] decides whether an [address]
    has a shape that the encoding accepts, including whether an address
-   relative to the instruction pointer (a global) is accepted. An
-   architecture whose instructions accept every address (x86) uses [unit],
-   with a checker that always succeeds and an empty description. *)
+   relative to the instruction pointer (a global) is accepted. A condition
+   that accepts every address (as most x86 instructions do) has an empty
+   description. *)
 
 (* -------------------------------------------------------------------- *)
 (* Addresses, for a type of registers and a size of pointers.
@@ -458,6 +458,8 @@ Variant pp_asm_op_ext :=
   | PP_iname2  of string & wsize & wsize
   | PP_viname  of velem & bool (* long *)
   | PP_viname2 of velem & velem (* source and target element sizes *)
+  | PP_istring of wsize (* x86 string instructions: the size suffix, whose
+                           name depends on the assembly syntax (l / d) *)
   | PP_ct      of asm_arg.
 
 (* A printed operand, with what its printing needs. *)
