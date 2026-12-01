@@ -517,7 +517,7 @@ Definition classify_cassgn (x: lval) (ty: atype) (e: pexpr) : cassign_kind :=
       Let _ := assert (if c2 is [::] then check_bool (to_fexpr b) else true)
         (E.ii_error ii "ill typed condition in linear") in
       check_fexpr ii b >> (check_c check_i c1 >> check_c check_i c2)
-    | Cfor _ _ _ =>
+    | Cfor _ _ =>
       Error (E.ii_error ii "for found in linear")
     | Cwhile _ c e _ c' =>
       match is_bool e with
@@ -829,7 +829,7 @@ Fixpoint linear_i (i:instr) (lbl:label) (lc:lcmd) :=
               ++ lc
           )
     else (lbl, lc )
-  | Cfor _ _ _ => (lbl, lc)
+  | Cfor _ _ => (lbl, lc)
   end.
 
 Definition linear_body (fi: fun_info) (e: stk_fun_extra) (body: cmd) : label * lcmd :=

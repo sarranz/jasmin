@@ -1,0 +1,105 @@
+// A repeat loop around a single STOS stores the same value in consecutive
+// locations, like the x86 instruction `rep stos`. Each function clears the 16
+// bytes at 0x1000, stores there, and returns the two quadwords read back and
+// the pointer increment.
+
+inline fn rep_stos8() -> reg u64, reg u64, reg u64 {
+  reg u64 p q c x y;
+  reg u8 a;
+
+  q = 0x1000;
+  [:u64 q] = 0;
+  [:u64 q + 8] = 0;
+
+  p = q;
+  a = 0xab;
+  c = 5;
+  repeat c { [:u8 p], p = #STOS_8(a, p); }
+
+  x = [:u64 q];
+  y = [:u64 q + 8];
+  p -= q;
+  return x, y, p;
+}
+
+inline fn rep_stos16() -> reg u64, reg u64, reg u64 {
+  reg u64 p q c x y;
+  reg u16 a;
+
+  q = 0x1000;
+  [:u64 q] = 0;
+  [:u64 q + 8] = 0;
+
+  p = q;
+  a = 0x1234;
+  c = 3;
+  repeat c { [:u16 p], p = #STOS_16(a, p); }
+
+  x = [:u64 q];
+  y = [:u64 q + 8];
+  p -= q;
+  return x, y, p;
+}
+
+inline fn rep_stos32() -> reg u64, reg u64, reg u64 {
+  reg u64 p q c x y;
+  reg u32 a;
+
+  q = 0x1000;
+  [:u64 q] = 0;
+  [:u64 q + 8] = 0;
+
+  p = q;
+  a = 0x11223344;
+  c = 3;
+  repeat c { [:u32 p], p = #STOS_32(a, p); }
+
+  x = [:u64 q];
+  y = [:u64 q + 8];
+  p -= q;
+  return x, y, p;
+}
+
+inline fn rep_stos64() -> reg u64, reg u64, reg u64 {
+  reg u64 p q c x y a;
+
+  q = 0x1000;
+  [:u64 q] = 0;
+  [:u64 q + 8] = 0;
+
+  p = q;
+  a = 0x0102030405060708;
+  c = 2;
+  repeat c { [:u64 p], p = #STOS_64(a, p); }
+
+  x = [:u64 q];
+  y = [:u64 q + 8];
+  p -= q;
+  return x, y, p;
+}
+
+// The count is converted from a word and may come from a computation. A
+// second loop continues where the first one stopped.
+inline fn rep_stos_twice() -> reg u64, reg u64, reg u64 {
+  reg u64 p q c n x y;
+  reg u8 a;
+
+  q = 0x1000;
+  [:u64 q] = 0;
+  [:u64 q + 8] = 0;
+
+  p = q;
+  n = 3;
+  a = 0x5a;
+  c = n;
+  c += 1;
+  repeat c { [:u8 p], p = #STOS_8(a, p); }
+  a = 0xc3;
+  c = n;
+  repeat c { [:u8 p], p = #STOS_8(a, p); }
+
+  x = [:u64 q];
+  y = [:u64 q + 8];
+  p -= q;
+  return x, y, p;
+}

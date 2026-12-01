@@ -106,7 +106,16 @@ let analyse_stmt (context : signatures) dom stmt =
         let w' = merge_writesets wth wel in
         let d' = merge_dependencies dth del in
         ((merge_writesets w w', after_join d' (vars_e e) w'), Cif (e, th, el))
-    | Cfor (i, (d, lo, hi), c) ->
+    | Cfor (FIrepeat e, c) ->
+        let rec loop d =
+          let (w', d'), c = analyse_stmt (empty_writeset, d) c in
+          if is_included d' d then ((w', d), c)
+          else loop (merge_dependencies d d')
+        in
+        let (w', deps'), c = loop deps in
+        ( (merge_writesets w w', after_join deps' (vars_e e) w'),
+          Cfor (FIrepeat e, c) )
+    | Cfor (FIrange (i, d, lo, hi), c) ->
         let range_vars = vars_es [ lo; hi ] in
         let reset_i deps = set_dependencies deps (L.unloc i) range_vars in
         let rec loop d =
@@ -117,7 +126,7 @@ let analyse_stmt (context : signatures) dom stmt =
         in
         let (w', deps'), c = loop deps in
         ( (merge_writesets w w', after_join deps' (Sv.singleton (L.unloc i)) w'),
-          Cfor (i, (d, lo, hi), c) )
+          Cfor (FIrange (i, d, lo, hi), c) )
     | Cwhile (aa, c1, e, (ei, _), c2) ->
         let (w, deps), _ = analyse_stmt (w, deps) c1 in
         let rec loop d =
@@ -205,7 +214,7 @@ let check_func (context : signatures) (liveness : Sv.t Miloc.t) fd :
         let args, _rets = Mf.find fn context in
         check ~kind:"Inline parameter" ~loc:i.i_loc.base_loc deps
           (Sv.of_list args)
-    | Cfor (x, (_, lo, hi), _) ->
+    | Cfor (FIrange (x, _, lo, hi), _) ->
         let loc = i.i_loc.base_loc in
         let s = vars_es [ lo; hi ] in
         check_set ~kind:"For loop counter" ~loc (L.unloc x) s;

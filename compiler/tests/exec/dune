@@ -18,6 +18,8 @@
     ../success/common/literal-arrays.jazz
     wide_rotation.jazz
     stos.jazz
+    repeat.jazz
+    rep_stos.jazz
   )
   (names
     exec

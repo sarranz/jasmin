@@ -101,6 +101,17 @@ Definition sem_bound (gd : glob_decls) (lo hi : pexpr) (s : estate) :
 Definition isem_bound (lo hi : pexpr) (s : estate) : itree E (Z * Z) :=
   iresult (sem_bound (p_globs p) lo hi s).
 
+Lemma sem_fi_FIrange gd i d lo hi s bd :
+  sem_bound gd lo hi s = ok bd ->
+  sem_fi (wdb := true) gd s (FIrange i d lo hi) = ok (wrange d bd.1 bd.2).
+Proof.
+rewrite /sem_bound /= /sem_pexpr_int.
+by t_xrbindP => vlo v -> /= -> vhi v' -> /= -> <-.
+Qed.
+
+Definition isem_fi (fi : for_iteration) (s : estate) : itree E (seq Z) :=
+  iresult (sem_fi (wdb := true) (p_globs p) s fi).
+
 Definition isem_assert (a: assertion) (s: estate) : itree E unit :=
   iresult (sem_assert (p_globs p) s a).
 
@@ -160,13 +171,13 @@ Definition isem_foldr (c: cmd) : estate -> itree E estate :=
 Local Notation continue_loop s := (ret (inl s)).
 Local Notation exit_loop s := (ret (inr s)).
 
-Definition isem_for_round (i : var_i) (c : cmd)
+Definition isem_for_round (i : option var_i) (c : cmd)
   (w: Z) (k: estate -> itree E estate) (s: estate) :
     itree E estate :=
-  s <- iwrite_var (wdb := true) i (Vint w) s ;;
+  s <- iresult (init_iteration (wdb := true) i w s) ;;
   s <- isem_foldr c s ;; k s.
 
-Definition isem_for_loop (i : var_i) (c : cmd) (ls : list Z)
+Definition isem_for_loop (i : option var_i) (c : cmd) (ls : list Z)
   : estate -> itree E estate :=
   foldr (isem_for_round i c) (fun s: estate => Ret s) ls.
 
@@ -218,9 +229,9 @@ Fixpoint isem_i_body (p : prog) (ev : extra_val_t) (i : instr) (s : estate) :
   | Cwhile a c1 e i c2 =>
     isem_while_loop isem_i_body p ev c1 e c2 s
 
-  | Cfor i (d, lo, hi) c =>
-    bounds <- isem_bound p lo hi s;;
-    isem_for_loop isem_i_body p ev i c (wrange d bounds.1 bounds.2) s
+  | Cfor fi c =>
+    rn <- isem_fi p fi s;;
+    isem_for_loop isem_i_body p ev (iterator_of_fi fi) c rn s
 
   | Ccall xs fn args =>
     vargs <- isem_pexprs  (wdb := ~~direct_call) (p_globs p) args s;;
@@ -360,12 +371,12 @@ Fixpoint esem_i (p : prog) (ev : extra_val_t) (i : instr) (s : estate) :
 
   | Cwhile a c1 e i c2 => Error ErrSemUndef
 
-  | Cfor i (d, lo, hi) c =>
-    Let bounds := sem_bound (p_globs p) lo hi s in
+  | Cfor fi c =>
+    Let rn := sem_fi (wdb := true) (p_globs p) s fi in
     foldM (fun j s =>
-      Let s := write_var (wdb := true) i (Vint j) s in
+      Let s := init_iteration (wdb := true) (iterator_of_fi fi) j s in
       foldM (esem_i p ev) s c)
-     s (wrange d bounds.1 bounds.2)
+     s rn
 
   | Ccall xs fn args => Error ErrSemUndef
   end.
@@ -375,7 +386,7 @@ Definition esem (p : prog) (ev : extra_val_t) (c : cmd) (s : estate) :=
 
 Definition esem_for p ev i c :=
   foldM (fun j s =>
-      Let s := write_var (wdb := true) i (Vint j) s in
+      Let s := init_iteration (wdb := true) i j s in
       foldM (esem_i p ev) s c).
 
 Lemma esem_i_bodyP p ev c s s' :
@@ -392,13 +403,13 @@ Proof.
   + move=> > hc1 hc2 ii s s' /=.
     rewrite /isem_cond; t_xrbindP => b -> /=.
     by rewrite bind_ret_l; case: b; [apply hc1 | apply hc2].
-  move=> i d lo hi c hc ii s s' /=.
-  rewrite /isem_bound; t_xrbindP => bound -> /=.
+  move=> fi c hc ii s s' /=.
+  rewrite /isem_fi; t_xrbindP => rn -> /=.
   rewrite bind_ret_l.
-  elim: wrange s => {bound} => /= [ | j js hrec] s.
+  elim: rn s => /= [ | j js hrec] s.
   + move=> [<-]; reflexivity.
   t_xrbindP => s1 s2 hw /hc{}hc /hrec{}hrec.
-  rewrite /isem_for_round /= /iwrite_var hw /= bind_ret_l.
+  rewrite /isem_for_round hw /= bind_ret_l.
   by move: hc; rewrite /isem_cmd_ => -> /=; rewrite bind_ret_l.
 Qed.
 
@@ -436,7 +447,7 @@ Proof.
 Qed.
 
 Lemma eEForOne p ev s1 s1' s2 s3 i w ws c :
-  write_var (wdb := true) i (Vint w) s1 = ok s1' ->
+  init_iteration (wdb := true) i w s1 = ok s1' ->
   esem p ev c s1' = ok s2 ->
   esem_for p ev i c s2 ws = ok s3 ->
   esem_for p ev i c s1 (w :: ws) = ok s3.
@@ -471,9 +482,9 @@ Proof using sem_F_ext.
   + move=> e c1 c2 hc1 hc2 /= _ s.
     apply eqit_bind; first reflexivity.
     by move=> []; [apply hc1 | apply hc2].
-  + move=> x dir lo hi c hc ii s /=.
+  + move=> fi c hc ii s /=.
     apply eqit_bind; first reflexivity.
-    move=> bound; elim:wrange s => /=; first reflexivity.
+    move=> rn; elim: rn s => /=; first reflexivity.
     move=> j js hrec s; rewrite /isem_for_round.
     apply eqit_bind; first reflexivity.
     move=> ?; apply eqit_bind; first apply hc.
@@ -615,9 +626,9 @@ Proof.
     rewrite interp_bind; apply eqit_bind.
     + by apply interp_iresult.
     by move=> []; [apply hc1 | apply hc2].
-  + move=> v dir lo hi c hc ii s; rewrite /isem_i /isem_i_rec /=.
+  + move=> fi c hc ii s; rewrite /isem_i /isem_i_rec /=.
     rewrite interp_bind; apply eqit_bind; first by apply interp_iresult.
-    move=> bounds /=. elim: wrange s => {bounds ii} //=.
+    move=> rn /=. elim: rn s => {ii} //=.
     + move=> >; rewrite interp_ret; reflexivity.
     move=> j js hrec s.
     rewrite interp_bind; apply eqit_bind; first by apply interp_iresult.
@@ -747,12 +758,12 @@ Proof.
     + move=> e c1 c2 hc1 hc2 ii s; rewrite interp_bind.
       rewrite /isem_cond interp_cond_iresult.
       by apply/eutt_eq_bind; case; [apply hc1 | apply hc2].
-    + move=> x dir lo hi c hc ii s; rewrite interp_bind.
-      rewrite /isem_bound interp_cond_iresult.
-      apply eutt_eq_bind => ? /=.
-      elim: (wrange _ _) s => //= [ | j js hrec] s.
+    + move=> fi c hc ii s; rewrite interp_bind.
+      rewrite /isem_fi interp_cond_iresult.
+      apply eutt_eq_bind => rn /=.
+      elim: rn s => //= [ | j js hrec] s.
       + rewrite interp_ret; reflexivity.
-      rewrite /isem_for_round interp_bind /iwrite_var interp_cond_iresult.
+      rewrite /isem_for_round interp_bind interp_cond_iresult.
       apply eutt_eq_bind => ? /=.
       by rewrite interp_bind hc; apply eutt_eq_bind => ? /=; apply hrec.
     + move=> al c e ii' c' hc hc' ii s.

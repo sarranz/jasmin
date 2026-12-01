@@ -1,0 +1,6 @@
+export fn f(reg bool b) -> reg u64 {
+  reg u64 x;
+  x = 0;
+  repeat b { x += 1; }
+  return x;
+}

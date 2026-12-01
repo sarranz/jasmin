@@ -158,7 +158,8 @@ struct
           let domain = L.account condition domain out_annotation in
           (* Check if the loop is finished *)
           if Annotation.included domain out_annotation L.included then
-            (Cfor (variable, range, body), domain)
+            let dir, lo, hi = range in
+            (Cfor (FIrange (variable, dir, lo, hi), body), domain)
           else
             loop domain
       in
@@ -170,6 +171,26 @@ struct
       in
       let in_annotation = Annotation.bind in_annotation (L.forget proxy_var) in
       (body, in_annotation)
+
+  (**
+    Analysis of repeat loop: the annotation at the end of the body is the
+    merge of the annotation after the loop and of the annotation at the
+    beginning of the body. The count is read once, before the loop.
+  *)
+  and analyse_repeat
+      (count : expr)
+      (body : ('info, 'asm) stmt)
+      (out_annotation : annot) : (annot, 'asm) instr_r * annot =
+      let rec loop (body_out : annot) =
+          let body, in_annotation = analyse_stmt body body_out in
+          let body_out' = L.account (Pbool true) in_annotation out_annotation in
+          if Annotation.included body_out' body_out L.included then
+            (body, in_annotation)
+          else
+            loop body_out'
+      in
+      let body, in_annotation = loop out_annotation in
+      (Cfor (FIrepeat count, body), L.account count in_annotation Empty)
 
   (**
     Analysis of while loop
@@ -218,7 +239,9 @@ struct
           let th, annotation_th = analyse_stmt th annotation in
           let el, annotation_el = analyse_stmt el annotation in
           (Cif (cond, th, el), L.account cond annotation_th annotation_el)
-      | Cfor (var, range, bloc) -> analyse_for loc var range bloc annotation
+      | Cfor (FIrange (var, dir, lo, hi), bloc) ->
+          analyse_for loc var (dir, lo, hi) bloc annotation
+      | Cfor (FIrepeat count, bloc) -> analyse_repeat count bloc annotation
       | Cwhile (align, b1, cond, info, b2) -> analyse_while align cond info b1 b2 annotation
 
   and analyse_instr (out_annotation : annot) (instr : ('info, 'asm) instr) :

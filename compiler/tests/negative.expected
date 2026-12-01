@@ -1041,6 +1041,30 @@ fail/common/overlay_live.jazz:
 compilation error in function overlay_live:
 stack allocation: the region associated to variable t1 is partial
 
+fail/common/repeat_bool.jazz:
+
+"fail/common/repeat_bool.jazz", line 4 (9-10): can not implicitly cast bool into int
+
+fail/common/repeat_bool.jazz:
+
+"fail/common/repeat_bool.jazz", line 4 (9-10): can not implicitly cast bool into int
+
+fail/common/repeat_bool.jazz:
+
+"fail/common/repeat_bool.jazz", line 4 (9-10): can not implicitly cast bool into int
+
+fail/common/repeat_bool.jazz:
+
+"fail/common/repeat_bool.jazz", line 4 (9-10): can not implicitly cast bool into int
+
+fail/common/repeat_bool.jazz:
+
+"fail/common/repeat_bool.jazz", line 4 (9-10): can not implicitly cast bool into int
+
+fail/common/repeat_bool.jazz:
+
+"fail/common/repeat_bool.jazz", line 4 (9-10): can not implicitly cast bool into int
+
 fail/common/shift_sign.jazz:
 
 "fail/common/shift_sign.jazz", line 2 (8-11): invalid operator >>s 32u
@@ -2396,7 +2420,7 @@ Allowed args are:
 
 Statistics:
 	Annots:      7
-	Pretyping:  84
+	Pretyping:  90
 	Parsing:     7
 	Typing:      5
 	Asm print:   1

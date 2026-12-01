@@ -32,7 +32,7 @@ let written_vars_lvars allvars = List.fold_left (written_vars_lvar allvars)
 
 let rec written_vars_instr_r allvars w =
   function
-  | Cfor (_, _, s)
+  | Cfor (_, s)
     -> written_vars_stmt allvars w s
   | Cassert _ -> w
   | Cassgn (x, _, _, _) -> written_vars_lvar allvars w x
@@ -73,7 +73,25 @@ let split_live_ranges (allvars: bool) (f: ('info, 'asm) func) : (unit, 'asm) fun
       let es = List.map (rename_expr m) es in
       let m, ys = rename_lvals allvars m xs in
       m, Ccall (ys, n, es)
-    | Cfor _ -> assert false
+    | Cfor (FIrange _, _) -> assert false
+    | Cfor (FIrepeat e, s) ->
+      let os = written_vars_stmt allvars Sv.empty s in
+      let e = rename_expr m e in
+      let m1, s = stmt m s in
+      let restored = Sv.filter (fun x -> Sv.mem x li) os in
+      let tl =
+        Sv.fold (fun x tl ->
+            let y = Mv.find_default x x m in
+            ir m1 x y :: tl
+          ) restored []
+      in
+      (* The entry names are restored at the end of the body. *)
+      let m2 =
+        Sv.fold (fun x m2 ->
+            if Mv.mem x m then Mv.add x (Mv.find x m) m2 else Mv.remove x m2
+          ) restored m1
+      in
+      m2, Cfor (FIrepeat e, s @ tl)
     | Cassert _ -> assert false (* no more for loop and assertion *)
     | Cif (e, s1, s2) ->
       let os = written_vars_stmt allvars (written_vars_stmt allvars Sv.empty s1) s2 in
@@ -132,7 +150,8 @@ let remove_phi_nodes (f: ('info, 'asm) func) : ('info, 'asm) func =
        | _ -> Some i)
     | Cif (b, s1, s2) -> Some (Cif (b, stmt s1, stmt s2))
     | Cwhile (a, s1, b, loc, s2) -> Some (Cwhile (a, stmt s1, b, loc, stmt s2))
-    | (Copn _ | Csyscall _ | Cfor _ | Ccall _ | Cassert _) as i -> Some i
+    | Cfor (fi, s) -> Some (Cfor (fi, stmt s))
+    | (Copn _ | Csyscall _ | Ccall _ | Cassert _) as i -> Some i
   and instr i =
     try Option.map (fun i_desc -> { i with i_desc }) (instr_r i.i_desc)
     with HiError e -> raise (HiError (add_iloc e i.i_loc))

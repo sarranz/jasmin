@@ -591,13 +591,21 @@ Fixpoint check_i (i1 i2:instr_r) r :=
       Let r2 := fold2 E.fold2 check_I c12 c22 re in
       ok (M.merge r1 r2)
 
-    | Cfor x1 (d1,lo1,hi1) c1, Cfor x2 (d2,lo2,hi2) c2 =>
-      Let _ := assert (d1 == d2) (alloc_error "loop directions not equals") in
-      Let rhi := check_e lo1 lo2 r >>=check_e hi1 hi2 in
-      let check_c r :=
-        check_var x1 x2 r >>=
-        fold2 E.fold2 check_I c1 c2 in
-      loop check_c loop_counter rhi
+    | Cfor fi1 c1, Cfor fi2 c2 =>
+      match fi1, fi2 with
+      | FIrange x1 d1 lo1 hi1, FIrange x2 d2 lo2 hi2 =>
+        Let _ := assert (d1 == d2) (alloc_error "loop directions not equals") in
+        Let rhi := check_e lo1 lo2 r >>=check_e hi1 hi2 in
+        let check_c r :=
+          check_var x1 x2 r >>=
+          fold2 E.fold2 check_I c1 c2 in
+        loop check_c loop_counter rhi
+      | FIrepeat e1, FIrepeat e2 =>
+        Let re := check_e e1 e2 r in
+        let check_c r := fold2 E.fold2 check_I c1 c2 r in
+        loop check_c loop_counter re
+      | _, _ => Error (alloc_error "different loop iteration modes")
+      end
 
     | Cwhile a1 c1 e1 _ c1', Cwhile a2 c2 e2 _ c2' =>
       let check_c r :=

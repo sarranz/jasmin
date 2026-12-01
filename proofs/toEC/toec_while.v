@@ -32,9 +32,9 @@ Fixpoint toec_while_i (i : instr) : cmd :=
       let c1 := toec_while_c toec_while_i c1 in
       let c2 := toec_while_c toec_while_i c2 in
       [:: MkI ii (Cif e c1 c2)]
-  | Cfor x r c =>
+  | Cfor fi c =>
       let c := toec_while_c toec_while_i c in
-      [:: MkI ii (Cfor x r c)]
+      [:: MkI ii (Cfor fi c)]
   | Cwhile a c1 e ii c2 =>
       let c1 := toec_while_c toec_while_i c1 in
       let c2 := toec_while_c toec_while_i c2 in

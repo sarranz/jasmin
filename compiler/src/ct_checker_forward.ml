@@ -551,10 +551,22 @@ let rec ty_instr is_ct_asm fenv env i =
     let env2 = ty_cmd is_ct_asm fenv env c2 in
     Env.max env1 env2
 
-  | Cfor(x, (_, e1, e2), c) ->
-    let env, _ = ty_exprs ~loc ~public:true env [e1; e2] in
+  | Cfor(fi, c) ->
+    let env, iterator =
+      match fi with
+      | FIrange (x, _, e1, e2) ->
+        let env, _ = ty_exprs ~loc ~public:true env [e1; e2] in
+        env, Some x
+      | FIrepeat e ->
+        let env, _ = ty_expr ~loc ~public:true env e in
+        env, None
+    in
     let rec loop env =
-      let env1 = Env.set env x Public in
+      let env1 =
+        match iterator with
+        | Some x -> Env.set env x Public
+        | None -> env
+      in
       let env1 = ty_cmd is_ct_asm fenv env1 c in (*  env |- x = p; c : env1 <= env  *)
       if Env.le env1 env then env      (* G <= G'  G' |- c : G''   G |- c : G'' *)
       else loop (Env.max env1 env) in  (* le env/env1 (max env1 env) Check *)
