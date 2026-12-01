@@ -193,6 +193,7 @@ module type X86AsmSyntax = sig
   val pp_iname_ext    : wsize -> string
 
   val pp_iname2_ext   : string -> wsize -> wsize -> string
+  val pp_istring_ext  : wsize -> string
 
   val pp_storelabel   : string -> register -> Label.label -> asm_element list
   val asm_syntax      : asm_element
@@ -243,6 +244,7 @@ module ATTSyntax : X86AsmSyntax = struct
 
   let pp_iname_ext ws = pp_instr_wsize ws
   let pp_iname2_ext _ ws1 ws2 = Format.asprintf "%s%s" (pp_instr_wsize ws1) (pp_instr_wsize ws2)
+  let pp_istring_ext ws = pp_instr_wsize ws
 
   let pp_storelabel name dst lbl =
       let op = Format.asprintf "lea%s" (pp_instr_wsize U64) in
@@ -300,6 +302,12 @@ module IntelSyntax : X86AsmSyntax = struct
   let pp_iname_ext _ = ""
 
   let pp_iname2_ext ext _ _ = ext
+
+  (* The doubleword string instructions end with d, not l. *)
+  let pp_istring_ext ws =
+    match ws with
+    | U32 -> "d"
+    | _ -> pp_instr_wsize ws
 
   let pp_storelabel name dst lbl =
       let reg = pp_register ~reg_pre `U64 dst in
@@ -359,6 +367,7 @@ and type asm_op = X86_instr_decl.x86_op
         pp_instr_velem ve
     | PP_viname2(ve1, ve2) ->
       Format.asprintf "%s%s" (pp_instr_velem ve1) (pp_instr_velem ve2)
+    | PP_istring ws        -> pp_istring_ext ws
     | PP_ct ct       ->
       pp_ct (match ct with Condt ct -> ct | _ -> assert false)
 

@@ -1,0 +1,23 @@
+export fn stos8(reg u64 p, reg u8 v) -> reg u64 {
+  reg u8 a = v;
+  [:u8 p], p = #STOS_8(a, p);
+  return p;
+}
+
+export fn stos16(reg u64 p, reg u16 v) -> reg u64 {
+  reg u16 a = v;
+  [:u16 p], p = #STOS_16(a, p);
+  return p;
+}
+
+export fn stos32(reg u64 p, reg u32 v) -> reg u64 {
+  reg u32 a = v;
+  [:u32 p], p = #STOS_32(a, p);
+  return p;
+}
+
+export fn stos64(reg u64 p, reg u64 v) -> reg u64 {
+  reg u64 a = v;
+  [:u64 p], p = #STOS_64(a, p);
+  return p;
+}

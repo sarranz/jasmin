@@ -1,0 +1,5 @@
+export fn stos_bad_addr(reg u64 p, reg u8 v) -> reg u64 {
+  reg u8 a = v;
+  [:u8 p + 1], p = #STOS_8(a, p);
+  return p;
+}

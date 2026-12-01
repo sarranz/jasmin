@@ -292,6 +292,38 @@ Definition x86_check_CAimm (checker : empty) ws (w : word ws) : bool :=
 Definition x86_caimm_cond_pp (checker : empty) : string :=
   match checker with end.
 
+(* Memory-argument conditions (see [camem_cond] in arch_decl.v).
+   [CAmemC_x86_any]: every address is accepted.
+   [CAmemC_x86_base r]: only the address held by the register [r], with no
+   index and no displacement: the implicit memory operand of the string
+   instructions. *)
+#[only(eqbOK)] derive
+Variant x86_camem_cond :=
+  | CAmemC_x86_any
+  | CAmemC_x86_base of register.
+
+#[global]
+Instance eqTC_x86_camem_cond : eqTypeC x86_camem_cond :=
+  { ceqP := x86_camem_cond_eqb_OK }.
+
+Definition x86_check_CAmem
+  (checker : x86_camem_cond) (a : address_ register x86_reg_size) : bool :=
+  match checker with
+  | CAmemC_x86_any => true
+  | CAmemC_x86_base r =>
+    if a is Areg ra then
+      [&& ra.(ad_base) == Some r
+        , ra.(ad_offset) == None
+        & ra.(ad_disp) == 0%w ]
+    else false
+  end.
+
+Definition x86_camem_cond_pp (checker : x86_camem_cond) : seq string :=
+  match checker with
+  | CAmemC_x86_any => [::]
+  | CAmemC_x86_base r => [:: "[" ++ register_to_string r ++ "]" ]
+  end%string.
+
 
 #[global]
 Instance x86_decl : arch_decl register register_ext xmm_register rflag condt :=
@@ -308,10 +340,10 @@ Instance x86_decl : arch_decl register register_ext xmm_register rflag condt :=
   ; caimm_cond_eqC := eqTC_empty
   ; caimm_cond_pp := x86_caimm_cond_pp
   ; check_CAimm := x86_check_CAimm
-  ; camem_cond := unit (* every address is accepted *)
-  ; camem_cond_eqC := eqTC_unit
-  ; camem_cond_pp := fun _ => [::]
-  ; check_CAmem := fun _ _ => true
+  ; camem_cond := x86_camem_cond
+  ; camem_cond_eqC := eqTC_x86_camem_cond
+  ; camem_cond_pp := x86_camem_cond_pp
+  ; check_CAmem := x86_check_CAmem
   }.
 
 Definition x86_linux_call_conv : calling_convention :=

@@ -76,3 +76,10 @@ let () =
   let prog = load_file "../success/common/literal-arrays.jazz" in
   let w z = Jasmin.(Values.Vword (U32, Conv.word_of_z U32 z)) in
   exec prog [] "test_string" [ w Z.zero ]
+
+let () =
+  let prog = load_file "stos.jazz" in
+  let mem = [ (Z.of_int 0x1000, Z.of_int 16) ] in
+  List.iter
+    (fun f -> exec prog mem f [])
+    [ "stos8"; "stos16"; "stos32"; "stos64"; "stos_twice" ]

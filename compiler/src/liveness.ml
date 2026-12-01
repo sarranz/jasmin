@@ -19,7 +19,25 @@ let weak_dep_lv s = function
   | Laset(_, _, _, x, e)
   | Lasub(_, _, _, x, e) -> Sv.add (L.unloc x) (Sv.union (vars_e e) s)
 
-let weak_dep_lvs s lvs = List.fold_left weak_dep_lv s lvs
+(** Same as [weak_dep_lv], for a list of destinations.
+The [written] flag is used to avoid introducing unnecessary conflicts. Variables
+used to compute memory addresses are added only if there is a variable being
+written before the address evaluates. For example, in
+    [x], y = e;
+there is no need for [x] and [y] to conflict, but in
+    y, [x] = e;
+they need to. Same for [[x], y[i] = e;] and [y[i], [x] = e;]. [written] tracks
+writes to any variable as an overapproximation. *)
+let weak_dep_lvs s lvs =
+  let weak (written, s) lv =
+    match lv with
+    | Lnone _ -> written, s
+    | Lmem _ -> written, if written then weak_dep_lv s lv else s
+    | Lvar _ -> true, weak_dep_lv s lv
+    | Laset(_, _, _, x, _) | Lasub(_, _, _, x, _)  ->
+        true, if written then weak_dep_lv s lv else Sv.add (L.unloc x) s
+  in
+  List.fold_left weak (false, s) lvs |> snd
 
 (* When [weak] is true, the out live-set contains also the written variables and
 the variables that are used for evaluating LHS expressions. *)
