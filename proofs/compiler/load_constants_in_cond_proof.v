@@ -198,10 +198,18 @@ Proof using Hp.
       + by clear -hsub; SvD.fsetdec.
       by eexists; split;eauto.
     by move=> []; [apply hc1 | apply hc2]; move => //; clear -hsub; SvD.fsetdec.
-  + move=> x dir lo hi c hc ii c_; t_xrbindP => c' hc' <-; rewrite !read_writeE => hsub.
-    apply wequiv_for_rel_eq with checker_st_eq_on X X => //.
-    + by split => //; rewrite /read_es /= !read_eE; clear -hsub; SvD.fsetdec.
-    + by split => //; rewrite /read_rvs /=; clear -hsub; SvD.fsetdec.
+  + move=> fi c hc ii c_; t_xrbindP => c' hc' <-; rewrite !read_writeE.
+    case: fi => [x dir lo hi | e] hsub.
+    - rewrite /read_fi /write_fi /= !read_eE in hsub.
+      apply wequiv_for_rel_eq with checker_st_eq_on X X => //.
+      + split => //; rewrite /read_es /= !read_eE.
+        by clear -hsub; SvD.fsetdec.
+      + by split => //; rewrite /read_rvs /=; clear -hsub; SvD.fsetdec.
+      by apply hc => //; clear -hsub; SvD.fsetdec.
+    rewrite /read_fi /write_fi /= read_eE in hsub.
+    apply wequiv_for_repeat_rel_eq with checker_st_eq_on X => //.
+    + split => //; rewrite /read_es /= !read_eE.
+      by clear -hsub; SvD.fsetdec.
     by apply hc => //; clear -hsub; SvD.fsetdec.
   + move=> a c1 e ii' c2 hc1 hc2 ii c_; t_xrbindP => -[c e'] hcond; t_xrbindP.
     move=> c1' hc1' c2' hc2' <-; rewrite !read_writeE => hsub.

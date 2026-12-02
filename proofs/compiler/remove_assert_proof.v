@@ -71,8 +71,10 @@ Section REMOVE_ASSERT.
     + by move => >; apply wequiv_assert_left.
     + move=> > hc1 hc2 ii.
       by apply wequiv_if_rel_eq with checker_ra_eq tt tt tt.
-    + move=> > hc >.
-      by apply wequiv_for_rel_eq with checker_ra_eq tt tt.
+    + move=> fi c hc ii.
+      case: fi => [i d lo hi | e].
+      - by apply wequiv_for_rel_eq with checker_ra_eq tt tt.
+      by apply wequiv_for_repeat_rel_eq with checker_ra_eq tt.
     + move=> > hc hc' >.
       by apply wequiv_while_rel_eq with checker_ra_eq tt.
     move=> >.

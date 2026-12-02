@@ -482,11 +482,19 @@ Context
       + by split => //; clear -hsub; SvD.fsetdec.
       + by apply hc1 => //; clear -hsub; SvD.fsetdec.
       by apply hc2 => //; clear -hsub; SvD.fsetdec.
-    + move=> i d lo hi c hc ii X c2 /=; t_xrbindP.
-      move=> c' hc' <-; rewrite !read_writeE => hsub.
-      apply wequiv_for_rel_eq with checker_st_eq_on X X => //.
-      + by split => //; rewrite /read_es /= !read_eE; clear -hsub; SvD.fsetdec.
-      + by split => //; rewrite /read_rvs /=; clear; SvD.fsetdec.
+    + move=> fi c hc ii X c2 /=; t_xrbindP.
+      move=> c' hc' <-; rewrite !read_writeE.
+      case: fi => [i d lo hi | e] hsub.
+      - rewrite /read_fi /write_fi /= !read_eE in hsub.
+        apply wequiv_for_rel_eq with checker_st_eq_on X X => //.
+        + split => //; rewrite /read_es /= !read_eE.
+          by clear -hsub; SvD.fsetdec.
+        + by split => //; rewrite /read_rvs /=; clear; SvD.fsetdec.
+        apply hc => //; clear -hsub; SvD.fsetdec.
+      rewrite /read_fi /write_fi /= read_eE in hsub.
+      apply wequiv_for_repeat_rel_eq with checker_st_eq_on X => //.
+      + split => //; rewrite /read_es /= !read_eE.
+        by clear -hsub; SvD.fsetdec.
       apply hc => //; clear -hsub; SvD.fsetdec.
     + move=> a c e ii' c' hc hc' ii X c_ /=; t_xrbindP.
       move=> c1 hc1 c1' hc1' <-; rewrite !read_writeE => hsub.

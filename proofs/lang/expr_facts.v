@@ -701,6 +701,40 @@ Proof.
   exact: eq_expr_trans.
 Qed.
 
+Lemma for_iteration_beq_refl fi : for_iteration_beq fi fi.
+Proof. by case: fi => [???? | ?] /=; rewrite ?eqxx ?eq_expr_refl. Qed.
+
+Lemma for_iteration_beq_symm fi1 fi2 :
+  for_iteration_beq fi1 fi2 -> for_iteration_beq fi2 fi1.
+Proof.
+  case: fi1 fi2 => [x d lo hi | e] [x' d' lo' hi' | e'] //=.
+  - move=> /and4P[]/eqP -> /eqP -> /eq_expr_symm -> /eq_expr_symm ->.
+    by rewrite !eqxx.
+  exact: eq_expr_symm.
+Qed.
+
+Lemma for_iteration_beq_trans fi2 fi1 fi3 :
+  for_iteration_beq fi1 fi2 -> for_iteration_beq fi2 fi3 ->
+  for_iteration_beq fi1 fi3.
+Proof.
+  case: fi1 fi2 fi3
+    => [x1 d1 lo1 hi1 | e1] [x2 d2 lo2 hi2 | e2] [x3 d3 lo3 hi3 | e3] //=.
+  - move=> /and4P[]/eqP -> /eqP -> h12lo h12hi
+           /and4P[]/eqP -> /eqP -> h23lo h23hi.
+    by rewrite !eqxx (eq_expr_trans h12lo h23lo) (eq_expr_trans h12hi h23hi).
+  exact: eq_expr_trans.
+Qed.
+
+#[export]
+Instance equiv_for_iteration_beq : Equivalence for_iteration_beq.
+Proof.
+  constructor.
+  - exact: for_iteration_beq_refl.
+  - exact: for_iteration_beq_symm.
+  move=> x y z.
+  exact: for_iteration_beq_trans.
+Qed.
+
 Lemma eq_eassert_refl e : eq_eassert e e.
 Proof.
   elim: e => //= >.

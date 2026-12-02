@@ -238,10 +238,18 @@ Proof using glob_addr_opP ok_p'.
     + by split => //; rewrite /read_es /= read_eE; clear -hsub; SvD.fsetdec.
     + by apply hc1; clear -hsub; SvD.fsetdec.
     by apply hc2; clear -hsub; SvD.fsetdec.
-  + move=> x dir lo hi c hc ii; rewrite !read_writeE => hsub.
-    apply (wequiv_for_rel_eq (sip:=sip)) with checker_st_eq_on X X => //.
-    + by split => //; rewrite /read_es /= !read_eE; clear -hsub; SvD.fsetdec.
-    + by split => //; rewrite /read_rvs /=; clear; SvD.fsetdec.
+  + move=> fi c hc ii; rewrite !read_writeE.
+    case: fi => [x dir lo hi | e] hsub.
+    - rewrite /read_fi /write_fi /= !read_eE in hsub.
+      apply (wequiv_for_rel_eq (sip:=sip)) with checker_st_eq_on X X => //.
+      + split => //; rewrite /read_es /= !read_eE.
+        by clear -hsub; SvD.fsetdec.
+      + by split => //; rewrite /read_rvs /=; clear; SvD.fsetdec.
+      by apply hc => //; clear -hsub; SvD.fsetdec.
+    rewrite /read_fi /write_fi /= read_eE in hsub.
+    apply (wequiv_for_repeat_rel_eq (sip:=sip)) with checker_st_eq_on X => //.
+    + split => //; rewrite /read_es /= !read_eE.
+      by clear -hsub; SvD.fsetdec.
     by apply hc => //; clear -hsub; SvD.fsetdec.
   + move=> a c1 e ii' c2 hc1 hc2 ii; rewrite !read_writeE => hsub.
     apply (wequiv_while_rel_eq (sip:=sip)) with checker_st_eq_on X => //.

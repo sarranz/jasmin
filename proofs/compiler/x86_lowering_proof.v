@@ -1886,15 +1886,28 @@ Section PROOF.
         by apply: (lower_condition_corr ii (esym heq) heqfv (eeq_exc_sem_pexpr hfve heqfv he)).
       by move=> [].
     (* For *)
-    + move=> x dir lo hi c hc ii /= /disj_fvars_vars_I_Cfor [hfvc hfvlo hfvhi].
-      apply (wequiv_for_rel_eq (sip:=sip)) with checker_st_eq_ex fvars fvars => //.
-      + split => //.
-        apply: (disjoint_equal_r (read_eE _ _)).
-        exact: (union_disjoint hfvhi hfvlo).
-      split => //.
-      + rewrite /vars_lvals /read_rvs /vrvs /=; apply /disjointP.
-        by move=> z hz; move/disjointP: hfvc => /(_ z); clear -hz; SvD.fsetdec.
-      by apply/hc/disjointP => z hz; move/disjointP: hfvc => /(_ z); clear -hz; SvD.fsetdec.
+    + move=> fi c hc ii /= /disj_fvars_vars_I_Cfor [hfvfi hfvc].
+      case: fi hfvfi hfvc => [x dir lo hi | e] hfvfi hfvc.
+      - have hfves : disj_fvars (read_es [:: lo; hi]).
+        + apply: disjoint_equal_l hfvfi.
+          by rewrite /read_fi /read_es /= !read_eE; clear; SvD.fsetdec.
+        rewrite /write_fi /= in hfvc.
+        apply (wequiv_for_rel_eq (sip:=sip))
+          with checker_st_eq_ex fvars fvars => //.
+        split => //.
+        + rewrite /vars_lvals /read_rvs /vrvs /=; apply /disjointP.
+          move=> z hz; move/disjointP: hfvc => /(_ z).
+          by clear -hz; SvD.fsetdec.
+        apply/hc/disjointP => z hz.
+        by move/disjointP: hfvc => /(_ z); clear -hz; SvD.fsetdec.
+      have hfves : disj_fvars (read_es [:: e]).
+      + apply: disjoint_equal_l hfvfi.
+        by rewrite /read_fi /read_es /= !read_eE; clear; SvD.fsetdec.
+      rewrite /write_fi /= in hfvc.
+      apply (wequiv_for_repeat_rel_eq (sip:=sip))
+        with checker_st_eq_ex fvars => //.
+      apply/hc/disjointP => z hz.
+      by move/disjointP: hfvc => /(_ z); clear -hz; SvD.fsetdec.
     (* While *)
     + move=> al c e ii' c' hc hc' ii /disj_fvars_vars_I_Cwhile [/hc{}hc hfve /hc'{}hc'] /=.
       case heq: lower_condition => [pre e'].

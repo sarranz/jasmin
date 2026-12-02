@@ -54,7 +54,7 @@ Section INCL.
     1-4: by move=> * ?.
     + move=> e c1 c2 Hc1 Hc2 ii X1 c' X2 /=.
       by t_xrbindP => -[Xc1 c1'] /Hc1 -> /= -[Xc2 c2'] /Hc2 -> /= <- <-.
-    + move=> i dir lo hi c Hc ii X1 c0 X2 /=.
+    + move=> fi c Hc ii X1 c0 X2 /=.
       by t_xrbindP => -[Xc c'] /Hc -> /= <- <-.
     + move=> a c e ei c' Hc Hc' ii X1 c0 X2 /=.
       by t_xrbindP => -[Xc1 c1] /Hc -> /= -[Xc1' c1'] /Hc' -> /= <- <-.
@@ -124,8 +124,8 @@ Section SUBSET.
     rewrite read_Ii read_i_if read_eE; clear -Hc1 Hc2; SvD.fsetdec.
   Qed.
 
-  Local Lemma Sfor   : forall v dir lo hi c, Pc c -> Pr (Cfor v (dir,lo,hi) c).
-  Proof. by move=> i d lo hi c Hc ii X2 Xc;apply:rbindP => Xc' /Hc ? [<-]. Qed.
+  Local Lemma Sfor   : forall fi c, Pc c -> Pr (Cfor fi c).
+  Proof. by move=> fi c Hc ii X2 Xc;apply:rbindP => Xc' /Hc ? [<-]. Qed.
 
   Local Lemma Swhile : forall a c e ei c', Pc c -> Pc c' -> Pr (Cwhile a c e ei c').
   Proof.
@@ -206,6 +206,7 @@ Proof.
       (Pr := fun i => forall ii, eq_instr (MkI ii i) (extend_iinfo_i extend_iinfo info (MkI ii i)))
       (Pc := fun c => eq_cmd c (extend_iinfo_cmd extend_iinfo info c))) => // {c};
     move=> * /=;
+    rewrite ?for_iteration_beq_refl;
     rewrite ?eqxx ?eq_expr_refl ?eq_eassert_refl ?eq_lval_refl ?(all2_refl eq_expr_refl) ?(all2_refl eq_lval_refl) //=;
     repeat (apply /andP; split=> //).
 Qed.
@@ -329,13 +330,23 @@ Proof using uniq_funname inline_fd_ok.
       by rewrite read_eE; clear; SvD.fsetdec.
     apply: wequiv_weaken hc2 => //=; apply st_rel_weaken => ??; apply uincl_onI.
     by rewrite read_eE; clear; SvD.fsetdec.
-  + move=> x dir lo hi c hc ii X1 X2 c_; t_xrbindP.
-    move=> [X' c'] /[dup] /inline_c_subset /= hX' /hc{}hc ? <- /=.
+  + move=> fi c hc ii X1 X2 c_; t_xrbindP.
+    move=> [X' c'] /[dup] /inline_c_subset /= hX' /hc{}hc hX1 <- /=.
     apply wequiv_weaken with (st_uincl_on X1) (st_uincl_on X1) => //.
     + by subst X1; apply st_rel_weaken => ??; apply uincl_onI; clear; SvD.fsetdec.
-    apply wequiv_for_rel_uincl with checker_st_uincl_on X1 X'; subst X1 => //=.
-    + by split => //=; rewrite /read_es /= !read_eE !read_writeE; clear; clear; SvD.fsetdec.
-    by split => //; rewrite ?hX' !read_writeE /read_rvs /=; clear; clear; SvD.fsetdec.
+    case: fi hX' hc hX1 => [x dir lo hi | e] hX' hc hX1.
+    - apply wequiv_for_rel_uincl with checker_st_uincl_on X1 X';
+        subst X1 => //=.
+      + split => //=; rewrite /read_es /= !read_eE !read_writeE /read_fi /=.
+        by rewrite !read_eE; clear; SvD.fsetdec.
+      split => //; rewrite ?hX' !read_writeE /read_fi /read_rvs /= ?read_eE;
+        clear; SvD.fsetdec.
+    apply wequiv_for_repeat_rel_uincl with checker_st_uincl_on X1;
+      subst X1 => //=.
+    + split => //=; rewrite /read_es /= !read_eE !read_writeE /read_fi /=.
+      by rewrite !read_eE; clear; SvD.fsetdec.
+    apply: wequiv_weaken hc => //; apply st_rel_weaken => ??; apply uincl_onI.
+    by rewrite hX' !read_writeE; clear; SvD.fsetdec.
   + move=> al c1 e ii' c2 hc1 hc2 ii X1 X2 c_; t_xrbindP.
     move=> [Xc1 c1'] /[dup] /inline_c_subset /= hXc1 /hc1{}hc1.
     move=> [Xc2 c2']  /[dup] /inline_c_subset /= hXc2 /hc2{}hc2 ? <-.

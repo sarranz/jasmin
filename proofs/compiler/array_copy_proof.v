@@ -177,7 +177,8 @@ Opaque esem.
       WArray.fcopy ws t tx0 (n - j) j = ok tx' ->
       exists2 vm2,
         (vm1 <=[Sv.union (read_gvar src) (Sv.remove x X)]  vm2 /\ vm2.[x] = Varr tx') &
-        esem_for p2 ev i c (with_vm s vm1') (ziota (n - j) j) = ok (with_vm s vm2).
+        esem_for p2 ev (Some i) c (with_vm s vm1') (ziota (n - j) j) =
+          ok (with_vm s vm2).
   + clear -fresh_counter fresh_temporary ok_t Hp freshX hsub ok_t hty.
     apply: natlike_ind_full => [ j hneg | j hj hrec] hjn vm1' tx hvm1' hx.
     + rewrite /WArray.fcopy ziota_neg //= => -[<-].
@@ -213,7 +214,7 @@ Opaque esem.
     + by rewrite Vm.setP_eq hty /= eqxx.
     move=> vm2 h1 h2; exists vm2 => //.
     apply: (eEForOne (s1' := with_vm s vm1'.[i <- Vint (n - Z.succ j)])) h2.
-    + by rewrite write_var_eq_type.
+    + by rewrite /init_iteration /= write_var_eq_type.
     have fresh_not_y : {| vtype := aint; vname := fresh_counter fi |} ≠ gv src.
     + by move=> heqy; move: ok_t => /= /type_of_get_gvar /= /compat_ctypeEl; rewrite -heqy.
     have! := (ok_t : sem_pexpr gd (with_vm s vm1) (Pvar src) = ok (Varr t)).
@@ -435,11 +436,17 @@ Proof using Hp.
     + by split => //; rewrite /read_es /= read_eE; clear -hsub; SvD.fsetdec.
     + by apply (hc1 _ _ freshX) => //; clear -hsub; SvD.fsetdec.
     by apply (hc2 _ _ freshX) => //; clear -hsub; SvD.fsetdec.
-  + move=> > hc ii fi X; rewrite vars_I_for => freshX hsub i2 /=.
+  + move=> lp c hc ii fi X; rewrite vars_I_for => freshX hsub i2 /=.
     t_xrbindP => c' hc' <-.
-    apply wequiv_for_rel_uincl with checker_st_uincl_on X X => //.
+    case: lp hsub => [i d lo hi | e] hsub.
+    - rewrite /read_fi /write_fi /= !read_eE in hsub.
+      apply wequiv_for_rel_uincl with checker_st_uincl_on X X => //.
+      + by split => //; rewrite /read_es /= !read_eE; clear -hsub; SvD.fsetdec.
+      + by split => //; rewrite /read_rvs /=; clear; SvD.fsetdec.
+      by apply (hc _ _ freshX) => //; clear -hsub; SvD.fsetdec.
+    rewrite /read_fi /write_fi /= read_eE in hsub.
+    apply wequiv_for_repeat_rel_uincl with checker_st_uincl_on X => //.
     + by split => //; rewrite /read_es /= !read_eE; clear -hsub; SvD.fsetdec.
-    + by split => //; rewrite /read_rvs /=; clear; SvD.fsetdec.
     by apply (hc _ _ freshX) => //; clear -hsub; SvD.fsetdec.
   + move=> > hc hc' ii fi X; rewrite vars_I_while => freshX hsub i2 /=.
     t_xrbindP => c2 hc2 c2' hc2' <-.
