@@ -1,0 +1,11 @@
+// The body of a repeat loop on x86-64 must be a single string instruction.
+
+export fn repeat_two_stos(reg u64 p n, reg u8 v) -> reg u64 {
+  reg u64 c = n;
+  reg u8 a = v;
+  repeat c {
+    [:u8 p], p = #STOS_8(a, p);
+    [:u8 p], p = #STOS_8(a, p);
+  }
+  return p;
+}

@@ -16,6 +16,10 @@ The program after typing.
   
   export
   fn f (reg u64 x, reg u64 n) -> (reg u64) {
+    reg u64 c;
+    c = n; /* u64 */
+    c = c &64u (64u) 255; /* u64 */
+    c = c +64u (64u) 1; /* u64 */
     repeat 4 {
       x = body(x);
     }
@@ -25,8 +29,8 @@ The program after typing.
     repeat 4 + N {
       x = x +64u (64u) 3; /* u64 */
     }
-    repeat (uint /* of u64 */) n {
-      x = x +64u n; /* u64 */
+    repeat (uint /* of u64 */) c {
+      x = x +64u c; /* u64 */
     }
     inline int i;
     for i = 0 to 2 {
@@ -93,6 +97,9 @@ The program after register allocation.
     
     RAX.62 = #MOV_64(RDI.55);
     RCX.61 = #MOV_64(RSI.56);
+    RCX.61 = #MOV_64(RCX.61);
+    OF.87, CF.91, SF.88, PF.90, ZF.89, RCX.61 = #AND_64(RCX.61, (64u) 255);
+    OF.87, SF.88, PF.90, ZF.89, RCX.61 = #INC_64(RCX.61);
     repeat 4 {
       RAX.62 = body(RAX.62);
     }
@@ -128,6 +135,160 @@ The program after register allocation.
     }
     RAX.62 = #MOV_64(RAX.62);
     return (RAX.62);
+  }
+  
+  
+
+
+
+The same passes on the architectures with 32-bit words, with a 32-bit version
+of the program (the typing output does not depend on the architecture). There
+the count stays an ordinary variable: it is not forced to a register.
+
+  $ ../jasminc -arch cortex-m4 -until_ralloc -pralloc success/frontend/riscv/repeat32.jazz
+  warning: support of the ARM M-profile architectures is experimental
+  /* -------------------------------------------------------------------- */
+  /* After register allocation */
+  
+  global data:
+     
+  /* alignment = u8; argument alignment = [8];
+     stack size = 0 + 0; max stack size = 0;
+     max call depth = 1;
+     saved register = ;
+     saved stack = none;
+     return_addr = lr.171 */
+  fn body (reg u32 r0.184) -> (reg u32) {
+    
+    r0.184 = #ADD(r0.184, (32u) 1);
+    return (r0.184);
+  }
+  
+  /* alignment = u8; argument alignment = [8, 8];
+     stack size = 0 + 0; max stack size = 0;
+     max call depth = 2;
+     saved register = ;
+     saved stack = none;
+     return_addr = _ */
+  export
+  fn f (reg u32 r0.184, reg u32 r1.183) -> (reg u32) {
+    reg bool VF.185;
+    reg bool CF.186;
+    reg bool ZF.187;
+    reg bool NF.188;
+    
+    r0.184 = #MOV(r0.184);
+    r1.183 = #MOV(r1.183);
+    r1.183 = #MOV(r1.183);
+    r1.183 = #AND(r1.183, (32u) 255);
+    r1.183 = #ADD(r1.183, (32u) 1);
+    repeat 4 {
+      r0.184 = body(r0.184);
+    }
+    repeat 3 {
+      r0.184 = #ADD(r0.184, (32u) 2);
+    }
+    repeat 7 {
+      r0.184 = #ADD(r0.184, (32u) 3);
+    }
+    repeat (uint /* of u32 */) r1.183 {
+      r0.184 = #ADD(r0.184, r1.183);
+    }
+    repeat 2 {
+      
+    }
+    repeat 2 {
+      r0.184 = #ADD(r0.184, (32u) 1);
+    }
+    repeat 2 {
+      repeat 3 {
+        NF.188, ZF.187, CF.186, VF.185 = #CMP(r0.184, (32u) 0);
+        if ! ZF.187 {
+          r0.184 = #SUB(r0.184, (32u) 1);
+        }
+      }
+    }
+    repeat 2 {
+      while {
+        NF.188, ZF.187, CF.186, VF.185 = #CMP(r0.184, (32u) 10);
+      } (CF.186 && ! ZF.187) {
+        r0.184 = #LSR(r0.184, (8u) 1);
+      }
+    }
+    r0.184 = #MOV(r0.184);
+    return (r0.184);
+  }
+  
+  
+
+  $ ../jasminc -arch riscv -until_ralloc -pralloc success/frontend/riscv/repeat32.jazz
+  warning: support of the RISC-V architecture is experimental
+  /* -------------------------------------------------------------------- */
+  /* After register allocation */
+  
+  global data:
+     
+  /* alignment = u8; argument alignment = [8];
+     stack size = 0 + 0; max stack size = 0;
+     max call depth = 1;
+     saved register = ;
+     saved stack = none;
+     return_addr = ra.130 */
+  fn body (reg u32 x10.123) -> (reg u32) {
+    
+    x10.123 = #ADDI(x10.123, (32u) 1);
+    return (x10.123);
+  }
+  
+  /* alignment = u8; argument alignment = [8, 8];
+     stack size = 0 + 0; max stack size = 0;
+     max call depth = 2;
+     saved register = ;
+     saved stack = none;
+     return_addr = _ */
+  export
+  fn f (reg u32 x10.123, reg u32 x11.122) -> (reg u32) {
+    reg u32 ra.130;
+    
+    x10.123 = #MV(x10.123);
+    x11.122 = #MV(x11.122);
+    x11.122 = #MV(x11.122);
+    x11.122 = #ANDI(x11.122, (32u) 255);
+    x11.122 = #ADDI(x11.122, (32u) 1);
+    repeat 4 {
+      x10.123 = body(x10.123);
+    }
+    repeat 3 {
+      x10.123 = #ADDI(x10.123, (32u) 2);
+    }
+    repeat 7 {
+      x10.123 = #ADDI(x10.123, (32u) 3);
+    }
+    repeat (uint /* of u32 */) x11.122 {
+      x10.123 = #ADD(x10.123, x11.122);
+    }
+    repeat 2 {
+      
+    }
+    repeat 2 {
+      x10.123 = #ADDI(x10.123, (32u) 1);
+    }
+    repeat 2 {
+      repeat 3 {
+        if x10.123 !=32u (32u) 0 {
+          x10.123 = #ADDI(x10.123, (32u) -1);
+        }
+      }
+    }
+    repeat 2 {
+      while {
+        ra.130 = #LI((32u) 10); /* :r */
+      } (x10.123 >u ra.130) {
+        x10.123 = #SRLI(x10.123, (8u) 1);
+      }
+    }
+    x10.123 = #MV(x10.123);
+    return (x10.123);
   }
   
   

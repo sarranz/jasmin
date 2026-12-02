@@ -1,0 +1,11 @@
+// The count of a repeat loop is clobbered by each round on x86-64.
+
+export fn repeat_count_in_body(reg u64 p n, reg u8 v) -> reg u64 {
+  reg u64 c = n;
+  reg u8 a = v;
+  repeat c {
+    a += (8u) c;
+    [:u8 p], p = #STOS_8(a, p);
+  }
+  return p;
+}
