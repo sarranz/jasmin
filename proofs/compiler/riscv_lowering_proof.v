@@ -643,8 +643,10 @@ Proof.
   + move=> e c1 c2 hc1 hc2 ii /=.
     by apply (wequiv_if_rel_eq (sip:=sip)) with checker_st_eq tt tt tt.
   (* For *)
-  + move=> x dir lo hi c hc ii /=.
-    by apply (wequiv_for_rel_eq (sip:=sip)) with checker_st_eq tt tt.
+  + move=> fi c hc ii /=.
+    case: fi => [x dir lo hi | e].
+    - by apply (wequiv_for_rel_eq (sip:=sip)) with checker_st_eq tt tt.
+    by apply (wequiv_for_repeat_rel_eq (sip:=sip)) with checker_st_eq tt.
   (* While *)
   + move=> al c e ii' c' hc hc' ii /=.
     by apply (wequiv_while_rel_eq (sip:=sip)) with checker_st_eq tt.

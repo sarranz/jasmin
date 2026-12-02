@@ -92,12 +92,16 @@ Qed.
     + by move=> ???? /=; apply wequiv_syscall_rel_eq with checker_st_eq tt.
     + by move=> ?? /=; apply wequiv_noassert.
     + by move=> > ??? /=; surjpairing; apply wequiv_if_rel_eq with checker_st_eq tt tt tt.
-    + move=> i d lo hi c hc ii /=; surjpairing.
+    + move=> fi c hc ii /=; surjpairing.
+      case: fi => [i d lo hi | e];
+        last by apply wequiv_for_repeat_rel_eq with checker_st_eq tt.
       case: is_constP => [{}lo | {}lo]; last by apply wequiv_for_rel_eq with checker_st_eq tt tt.
       case: is_constP => [{}hi | {}hi]; last by apply wequiv_for_rel_eq with checker_st_eq tt tt.
       rewrite /wequiv_rec /wequiv.
-      apply (wkequiv_eutt_l (F1 := fun s => isem_for_loop isem_i_body p ev i c (wrange d lo hi) s)).
-      + move=> s1 _ _ /=; rewrite /isem_bound /sem_bound /=.
+      apply (wkequiv_eutt_l
+        (F1 := fun s =>
+           isem_for_loop isem_i_body p ev (Some i) c (wrange d lo hi) s)).
+      + move=> s1 _ _ /=; rewrite /isem_fi /sem_fi /=.
         rewrite ITree.Eq.Eqit.bind_ret_l ITree.Eq.Eqit.bind_ret_r; reflexivity.
       elim: wrange => [ | j js hjs] /=.
       + by apply wkequiv_ret.

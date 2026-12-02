@@ -262,7 +262,10 @@ Proof.
   + by move=> xs o es ii; apply wequiv_syscall_rel_uincl with checker_wi2w tt.
   + by move=> >; apply wequiv_noassert.
   + by move=> e c1 c2 hc1 hc2 ii; apply wequiv_if_rel_uincl with checker_wi2w tt tt tt.
-  + by move=> v dir lo hi c hc ii; apply wequiv_for_rel_uincl with checker_wi2w tt tt.
+  + move=> fi c hc ii.
+    case: fi => [i d lo hi | e] /=.
+    - by apply wequiv_for_rel_uincl with checker_wi2w tt tt.
+    by apply wequiv_for_repeat_rel_uincl with checker_wi2w tt.
   + by move=> a c e ii' c' hc hc' ii; apply wequiv_while_rel_uincl with checker_wi2w tt.
   move=> xs f es ii; apply wequiv_call_rel_uincl with checker_wi2w tt => //.
   by move=> ???; apply: wequiv_fun_rec.

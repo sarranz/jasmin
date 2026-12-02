@@ -528,15 +528,28 @@ Proof using spill_prog_ok.
     + by move=> ??; apply/valid_env_sub/merge_env_sub_r.
     + by apply hc1 => //; clear -hsub; SvD.fsetdec.
     by apply hc2 => //; clear -hsub; SvD.fsetdec.
-  + move=> i d lo hi c hc ii env env' c2 /=; t_xrbindP.
+  + move=> fi c hc ii env env' c2 /=; t_xrbindP.
     move=> [env1 c'] /loopP [env2 [hsub1 hc' hsub2 _]] <- <-.
     rewrite vars_I_for => hsub => /=.
-    apply wequiv_for_rel_eq with (checker_st_ve S) env1 env1 => //=.
+    case: fi hsub1 hsub => [i d lo hi | e] hsub1 hsub.
+    - rewrite /read_fi /write_fi /= !read_eE in hsub.
+      cbn [iterator_of_fi sv_of_ovar_i] in hsub1.
+      apply wequiv_for_rel_eq with (checker_st_ve S) env1 env1 => //=.
+      + split => //; first by clear -hsub1; SvD.fsetdec.
+        rewrite /read_es /= !read_eE.
+        by clear -hsub; SvD.fsetdec.
+      + split => //.
+        + by rewrite /update_lvs /=; clear -hsub1; SvD.fsetdec.
+        rewrite /vars_lvals /read_rvs /vrvs /=; clear -hsub; SvD.fsetdec.
+      apply wequiv_weaken with (st_ve S env1) (st_ve S env2) => //.
+      + by apply st_rel_weaken => ??; apply valid_env_sub.
+      apply hc => //; clear -hsub; SvD.fsetdec.
+    rewrite /read_fi /write_fi /= read_eE in hsub.
+    cbn [iterator_of_fi sv_of_ovar_i] in hsub1.
+    apply wequiv_for_repeat_rel_eq with (checker_st_ve S) env1 => //=.
     + split => //; first by clear -hsub1; SvD.fsetdec.
-      by rewrite /read_es /= !read_eE; clear -hsub; SvD.fsetdec.
-    + split => //.
-      + by rewrite /update_lvs /=; clear -hsub1; SvD.fsetdec.
-      rewrite /vars_lvals /read_rvs /vrvs /=; clear -hsub; SvD.fsetdec.
+      rewrite /read_es /= read_eE.
+      by clear -hsub; SvD.fsetdec.
     apply wequiv_weaken with (st_ve S env1) (st_ve S env2) => //.
     + by apply st_rel_weaken => ??; apply valid_env_sub.
     apply hc => //; clear -hsub; SvD.fsetdec.

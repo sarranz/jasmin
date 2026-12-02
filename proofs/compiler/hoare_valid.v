@@ -213,17 +213,22 @@ apply: (cmd_rect (Pr:=Pi_r) (Pi:=Pi) (Pc:=Pc)) => {c} //; subst Pc Pi.
   move=> b; case: b => /=.
   + move/hoare_ioP in hc1; exact: hc1 s I.
   + move/hoare_ioP in hc2; exact: hc2 s I.
-- move=> v dir lo hi c hc ii; apply/hoare_ioP => s _.
+- move=> fi c hc ii; apply/hoare_ioP => s _.
   apply: (hoare_weaken1 (P2 := post s) (Q2 := post s)) => //.
   - by move=> s0 ->.
-  apply: (hoare_for ii dir
-    (P := post s) (Pi := post s) (Qerr := rInvErr s)) => //.
-  - exact: rhoare_true.
-  - move=> j s0 hs0; case h: write_var => [s1|e] /=.
-    + by rewrite /post -(write_var_memP h).
-    + done.
-  - move=> s0 hs0; apply: lutt_weaken (hc s0 I) => // r;
+  case: fi => [i dir lo hi | e].
+  + apply: (hoare_for ii
+      (P := post s) (Pi := post s) (Qerr := rInvErr s)) => //.
+    - exact: rhoare_true.
+    - move=> j s0 hs0; case h: write_var => [s1|e] /=.
+      + by rewrite /post -(write_var_memP h).
+      done.
+    move=> s0 hs0; apply: lutt_weaken (hc s0 I) => // r;
       exact: mem_equiv_trans hs0.
+  apply: (hoare_for_repeat ii (P := post s) (Qerr := rInvErr s)) => //.
+  - exact: rhoare_true.
+  move=> s0 hs0; apply: lutt_weaken (hc s0 I) => // r;
+    exact: mem_equiv_trans hs0.
 - move=> a c e info c' hc hc' ii; apply/hoare_ioP => s _.
   apply: (hoare_weaken1 (P2 := post s) (Q2 := post s)) => //.
   - by move=> s0 ->.

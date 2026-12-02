@@ -143,7 +143,10 @@ Section WITH_PARAMS.
       - by move=> xs sc es ii; apply wequiv_syscall_rel_uincl with checker_st_uincl tt.
       - by move=> a ii; apply wequiv_noassert.
       - by move=> e c1 c2 hc1 hc2 ii; apply wequiv_if_rel_uincl with checker_st_uincl tt tt tt.
-      - by move=> > hc ii; apply wequiv_for_rel_uincl with checker_st_uincl tt tt.
+      - move=> fi c hc ii.
+        case: fi => [i d lo hi | e].
+        + by apply wequiv_for_rel_uincl with checker_st_uincl tt tt.
+        by apply wequiv_for_repeat_rel_uincl with checker_st_uincl tt.
       - by move=> > ?? ii; apply wequiv_while_rel_uincl with checker_st_uincl tt.
       move=> xs fn es ii; apply wequiv_call_rel_uincl with checker_st_uincl tt => //.
       by move=> ???; apply: wequiv_fun_rec.

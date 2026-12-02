@@ -32,7 +32,7 @@ with i_Calls_r (i : instr_r) {struct i} : Sf.t :=
   | Cassert _
     => Sf.empty
   | Cif    _  c1 c2   => Sf.union (c_Calls c1) (c_Calls c2)
-  | Cfor   _  _  c1   => c_Calls c1
+  | Cfor   _  c1      => c_Calls c1
   | Cwhile _ c1 _ _ c2 => Sf.union (c_Calls c1) (c_Calls c2)
   | Ccall _ f _ => Sf.singleton f
   end.
@@ -61,8 +61,8 @@ Lemma i_Calls_if e c1 c2 :
   i_Calls_r (Cif e c1 c2) = Sf.union (c_Calls c1) (c_Calls c2).
 Proof. by []. Qed.
 
-Lemma i_Calls_for v rg c1 :
-  i_Calls_r (Cfor v rg c1) = c_Calls c1.
+Lemma i_Calls_for fi c1 :
+  i_Calls_r (Cfor fi c1) = c_Calls c1.
 Proof. by []. Qed.
 
 Lemma i_Calls_while a c1 e ei c2 :
@@ -99,7 +99,7 @@ Proof.
 move: c.
 apply: (cmd_rect (Pr := Pr) (Pi := Pi) (Pc := Pc)) => /=
   [ i0 ii Hi | | i0 c0 Hi Hc | x t ty e | xs t o es | xs o es | a | e c1 c2 Hc1 Hc2
-    | v dir lo hi c0 Hc | a c0 e ei c' Hc Hc' | ii xs f es ] c /=.
+    | fi c0 Hc | a c0 e ei c' Hc Hc' | ii xs f es ] c /=.
 + by apply Hi.
 + rewrite CallsE; clear; SfD.fsetdec.
 + rewrite CallsE Hc Hi; clear; SfD.fsetdec.
@@ -240,8 +240,10 @@ Section PROOF.
       apply wequiv_if_rel_eq with checker_st_eq tt tt tt => //.
       + by apply hc1.
       by apply hc2.
-    + move=> > hc ii; rewrite !CallsE => ?.
-      by apply wequiv_for_rel_eq with checker_st_eq tt tt => //; apply hc.
+    + move=> fi c hc ii; rewrite !CallsE => ?.
+      case: fi => [i d lo hi | e].
+      - by apply wequiv_for_rel_eq with checker_st_eq tt tt => //; apply hc.
+      by apply wequiv_for_repeat_rel_eq with checker_st_eq tt => //; apply hc.
     + move=> > hc hc' ii; rewrite !CallsE => /def_incl_union [??].
       apply wequiv_while_rel_eq with checker_st_eq tt => //.
       + by apply hc.
