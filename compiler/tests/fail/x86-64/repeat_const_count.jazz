@@ -1,0 +1,7 @@
+// A repeat loop with a constant count is not supported on x86-64.
+
+export fn repeat_const_count(reg u64 p, reg u8 v) -> reg u64 {
+  reg u8 a = v;
+  repeat 4 { [:u8 p], p = #STOS_8(a, p); }
+  return p;
+}

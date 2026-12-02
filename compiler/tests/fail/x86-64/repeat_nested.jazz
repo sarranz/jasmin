@@ -1,0 +1,12 @@
+// Repeat loops cannot be nested on x86-64: the hardware has one loop level.
+
+export fn repeat_nested(reg u64 p n m, reg u8 v) -> reg u64 {
+  reg u64 c = n;
+  reg u64 d;
+  reg u8 a = v;
+  repeat c {
+    d = m;
+    repeat d { [:u8 p], p = #STOS_8(a, p); }
+  }
+  return p;
+}

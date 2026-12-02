@@ -311,6 +311,11 @@ All allowed args (regardless of the input) are:
   reg, reg, imm 32
     imm 32: a byte or a byte pattern
 
+fail/arm-m4/repeat_unsupported.jazz:
+
+compilation error in function repeat_unsupported:
+loop depth: repeat loops are not supported on this architecture
+
 fail/arm-m4/rsb_imm_too_large.jazz:
 
 "fail/arm-m4/rsb_imm_too_large.jazz", line 3 (4-28):
@@ -1619,6 +1624,11 @@ x11 = x10
 Is there an instruction in the target architecture that can implement it?
 More information may be found online: https://jasmin-lang.readthedocs.io/en/stable/misc/faq.html#linearization
 
+fail/risc-v/repeat_unsupported.jazz:
+
+compilation error in function repeat_unsupported:
+loop depth: repeat loops are not supported on this architecture
+
 fail/slh/armv8a/protect_16.jazz:
 
 "fail/slh/armv8a/protect_16.jazz", line 9 (4-28):
@@ -2378,6 +2388,47 @@ fail/x86-64/randombytes_length_neg.jazz:
 compilation error in function main:
 stack allocation: randombytes: the requested size is negative
 
+fail/x86-64/repeat_const_count.jazz:
+
+"fail/x86-64/repeat_const_count.jazz", line 5 (2-42):
+compilation error in function repeat_const_count:
+linearization: repeat loops are not supported on this architecture
+
+fail/x86-64/repeat_count_after.jazz:
+
+"fail/x86-64/repeat_count_after.jazz", line 7 (2-9):
+internal compilation error in function repeat_count_after:
+  one-varmap checker: modified expression : RCX
+Please report at https://github.com/jasmin-lang/jasmin/issues
+
+fail/x86-64/repeat_count_expr.jazz:
+
+"fail/x86-64/repeat_count_expr.jazz", line 6 (2-48):
+compilation error in function repeat_count_expr:
+linearization: invalid repeat loop count
+
+fail/x86-64/repeat_count_in_body.jazz:
+
+"fail/x86-64/repeat_count_in_body.jazz", line 7 (4-16):
+internal compilation error in function repeat_count_in_body:
+  one-varmap checker: modified expression : RCX
+Please report at https://github.com/jasmin-lang/jasmin/issues
+
+fail/x86-64/repeat_nested.jazz:
+
+compilation error in function repeat_nested:
+loop depth: too many nested repeat loops for this architecture
+
+fail/x86-64/repeat_not_string.jazz:
+
+"fail/x86-64/repeat_not_string.jazz", line 5 (2-22):
+assembly printing: repeat loop body must be a single string instruction
+
+fail/x86-64/repeat_two_stos.jazz:
+
+"fail/x86-64/repeat_two_stos.jazz", line 6 (2) to line 9 (3):
+assembly printing: repeat loop body must be a single string instruction
+
 fail/x86-64/shift.jazz:
 
 "fail/x86-64/shift.jazz", line 5 (4-12):
@@ -2465,5 +2516,5 @@ Statistics:
 	Pretyping:  94
 	Parsing:     8
 	Typing:      0
-	Asm print:   1
-	Compile:   274
+	Asm print:   3
+	Compile:   281

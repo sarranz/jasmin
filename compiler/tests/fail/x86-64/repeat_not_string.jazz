@@ -1,0 +1,7 @@
+// The body of a repeat loop on x86-64 must be a single string instruction.
+
+export fn repeat_not_string(reg u64 n x) -> reg u64 {
+  reg u64 c = n;
+  repeat c { x += 1; }
+  return x;
+}

@@ -1,0 +1,6 @@
+// A repeat loop is not supported on this architecture.
+
+export fn repeat_unsupported(reg u32 n x) -> reg u32 {
+  repeat n { x += 1; }
+  return x;
+}
