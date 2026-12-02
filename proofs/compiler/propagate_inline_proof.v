@@ -485,10 +485,11 @@ Section PROOF.
     by rewrite loop_counterP /= hc1 /= hc2 /= hi1 /=.
   Qed.
 
-  Local Lemma loop_forP ii x c n pi1 pi c' :
-    loop_for pi_i ii x c n pi1 = ok (pi, c') ->
+  Local Lemma loop_forP ii ox c n pi1 pi c' :
+    loop_for pi_i ii ox c n pi1 = ok (pi, c') ->
     exists pi3,
-     [/\ pi_c pi_i (remove pi x) c = ok (pi3, c'),
+     [/\ pi_c pi_i (if ox is Some x then remove pi x else pi) c =
+           ok (pi3, c'),
          incl pi pi3
        & incl pi pi1].
   Proof.
@@ -658,11 +659,17 @@ Section PROOF.
       apply wequiv_if_rel_uincl_R with checker_pi d di1.1 di2.1 => //.
       + by apply/st_pi_incl/incl_merge_l.
       by apply/st_pi_incl/incl_merge_r.
-    + move=> v dir lo hi c hc ii d di /=; t_xrbindP.
+    + move=> [x dir lo hi | e] c hc ii d di /=; t_xrbindP.
+      - move=> -[d' c'] /loop_forP [d1 [ /hc/={}hc hincl1 hincl2]] <- /=.
+        apply wequiv_for_rel_uincl_R with checker_pi d (remove d' x) => //.
+        + by apply st_pi_incl.
+        apply wequiv_weaken with (st_pi (remove d' x)) (st_pi d1) => //.
+        by apply st_pi_incl.
       move=> -[d' c'] /loop_forP [d1 [ /hc/={}hc hincl1 hincl2]] <- /=.
-      apply wequiv_for_rel_uincl_R with checker_pi d (remove d' v) => //.
+      apply wequiv_for_repeat_rel_uincl_R with checker_pi d => //.
       + by apply st_pi_incl.
-      by apply wequiv_weaken with (st_pi (remove d' v)) (st_pi d1) => //; apply st_pi_incl.
+      apply wequiv_weaken with (st_pi d') (st_pi d1) => //.
+      by apply st_pi_incl.
     + move=> a c1 e ii' c2 hc1 hc2 ii d di /=; t_xrbindP.
       move=> [[[d' c1'] e'] c2' ] /loop_whileP [d1] [d2] [/hc1 /={}hc1 /hc2/={}hc2 -> [hincl1 hincl2]] [<-] /=.
       apply wequiv_weaken with (st_pi d1) (st_pi d') => //.

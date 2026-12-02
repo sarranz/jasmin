@@ -245,6 +245,16 @@ Proof.
   exact: eq_expr_trans.
 Qed.
 
+Lemma le_after_assign_vars_empty env :
+  le (after_assign_vars env Sv.empty) env.
+Proof.
+  move: env => [oc vs]; rewrite /le /=; apply/andP; split.
+  - case: oc => [c|] //=; rewrite /restrict_cond /=.
+    case: disjointP => [_ | hnd] /=; first exact: eq_expr_refl.
+    by exfalso; apply: hnd => x _; clear; SvD.fsetdec.
+  by apply/Sv.subset_spec; clear; SvD.fsetdec.
+Qed.
+
 Lemma after_assign_var_after_assign_vars env x :
   Env.le (after_assign_var env x) (after_assign_vars env (Sv.singleton x))
   /\ Env.le (after_assign_vars env (Sv.singleton x)) (after_assign_var env x).
@@ -766,10 +776,10 @@ Definition hp_body := let 'And3 x _ _ := lower_pP in x.
 Definition hp_globs := let 'And3 _ x _ := lower_pP in x.
 Definition hp_extra := let 'And3 _ _ x := lower_pP in x.
 
-Lemma check_forP ii x check_c n env env_fix :
-  check_for ii x check_c n env = ok env_fix
+Lemma check_forP ii fi check_c n env env_fix :
+  check_for ii fi check_c n env = ok env_fix
   -> exists env0,
-       [/\ check_c (Env.after_assign_var env_fix x) = ok env0
+       [/\ check_c (Env.after_assign_vars env_fix (write_fi fi)) = ok env0
          , Env.le env_fix env
          & Env.le env_fix env0
        ].
@@ -976,18 +986,36 @@ move=> b; apply (
 case: b; [exact: hc1 hchk1 hc1' | exact: hc2 hchk2 hc2'].
 Qed.
 
-Lemma lower_it_for i dir lo hi c : Pc c -> Pi_r (Cfor i (dir, lo, hi) c).
+Lemma lower_it_for fi c : Pc c -> Pi_r (Cfor fi c).
 Proof using hp.
 move=> hc ii env env' /=; t_xrbindP=> _ _ /check_forP [env0 [hchk hle hle0]] _
   c' hc' <- <- <-.
-apply
-  (wequiv_for_rel_eq_R (dhi := env) (di := Env.after_assign_var env' i)) => //.
+case: fi hchk => [x dir lo hi | e] hchk.
+- apply (
+    wequiv_for_rel_eq_R
+      (dhi := env)
+      (di := Env.after_assign_vars env' (write_fi (FIrange x dir lo hi)))
+  ) => //.
+  + split=> //; exact: EnvP.le_refl.
+  + move=> ??; exact: env_le_st_eq.
+  + split=> //; exact: EnvP.le_refl.
+  apply (
+    wequiv_weaken
+      (P2 := st_eq
+        (Env.after_assign_vars env' (write_fi (FIrange x dir lo hi))))
+      (Q2 := st_eq env0)
+  ) => //.
+  + move=> ??; exact: env_le_st_eq hle0.
+  exact: hc hchk hc'.
+apply (wequiv_for_repeat_rel_eq_R (de := env)) => //.
 - split=> //; exact: EnvP.le_refl.
 - move=> ??; exact: env_le_st_eq.
-- split=> //. by have [] := EnvP.after_assign_var_after_assign_vars env' i.
-  apply (
-    wequiv_weaken (P2 := st_eq (Env.after_assign_var env' i)) (Q2 := st_eq env0)
-  ) => //.
+apply (
+  wequiv_weaken
+    (P2 := st_eq (Env.after_assign_vars env' (write_fi (FIrepeat e))))
+    (Q2 := st_eq env0)
+) => //.
+- move=> ??; exact: env_le_st_eq (EnvP.le_after_assign_vars_empty env').
 - move=> ??; exact: env_le_st_eq hle0.
 exact: hc hchk hc'.
 Qed.

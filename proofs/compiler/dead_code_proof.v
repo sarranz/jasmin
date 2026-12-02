@@ -341,17 +341,30 @@ Section PROOF.
         by apply st_rel_weaken => ??; apply uincl_onI; rewrite read_eE; clear; SvD.fsetdec.
       apply wequiv_weaken with (st_uincl_on I2) (st_uincl_on O) => //.
       by apply st_rel_weaken => ??; apply uincl_onI; rewrite read_eE; clear; SvD.fsetdec.
-    + move=> x dir lo hi c hc ii I c_ O /=.
+    + move=> fi c hc ii I c_ O /=.
       case Hloop: loop => [[sv1 sc1] /=|//] [??]; subst I c_.
       move: (loopP Hloop) => [H1 [sv2 [/hc{}hc H2']]].
-      apply wequiv_weaken with (st_uincl_on (read_e_rec (read_e_rec sv1 hi) lo))
-             (st_uincl_on sv1) => //.
+      case: fi Hloop H2' => [x dir lo hi | e] Hloop H2' /=.
+      - apply wequiv_weaken with
+          (st_uincl_on (read_e_rec (read_e_rec sv1 hi) lo))
+          (st_uincl_on sv1) => //.
+        + by apply st_rel_weaken => ??; apply uincl_onI.
+        apply wequiv_for_rel_uincl with checker_st_uincl_on
+           (read_e_rec (read_e_rec sv1 hi) lo) sv2 => //.
+        + by split => //; rewrite /read_es /= !read_eE; clear; SvD.fsetdec.
+        + by move=> ??; apply uincl_onI; rewrite !read_eE; clear; SvD.fsetdec.
+        by split => //; rewrite /vrvs /read_rvs //=; clear -H2';
+          rewrite /write_fi /= in H2'; SvD.fsetdec.
+      apply wequiv_weaken with (st_uincl_on (read_e_rec sv1 e))
+        (st_uincl_on sv1) => //.
       + by apply st_rel_weaken => ??; apply uincl_onI.
-      apply wequiv_for_rel_uincl with checker_st_uincl_on
-         (read_e_rec (read_e_rec sv1 hi) lo) sv2 => //.
+      apply wequiv_for_repeat_rel_uincl with checker_st_uincl_on
+        (read_e_rec sv1 e) => //.
       + by split => //; rewrite /read_es /= !read_eE; clear; SvD.fsetdec.
       + by move=> ??; apply uincl_onI; rewrite !read_eE; clear; SvD.fsetdec.
-      by split => //; rewrite /vrvs /read_rvs //=; clear -H2'; SvD.fsetdec.
+      apply wequiv_weaken with (st_uincl_on sv2) (st_uincl_on sv1) => //.
+      apply st_rel_weaken => ??; apply uincl_onI; clear -H2'.
+      by rewrite /write_fi /= in H2'; SvD.fsetdec.
     + move=> a c1 e ii' c2 hc1 hc2 ii I c_ O /=.
       set dobody := (X in wloop X).
       case Hloop: wloop => [[sv1 [c1' c2']] /=|//] [??]; subst sv1 c_.

@@ -149,7 +149,9 @@ Module INCL. Section INCL.
     + by move=> >; apply wequiv_syscall_rel_eq with checker_equal tt.
     + by move=> a ii; apply wequiv_noassert.
     + by move=> > hc1 hc2 ii; apply wequiv_if_rel_eq with checker_equal tt tt tt.
-    + by move=> > hc ii; apply wequiv_for_rel_eq with checker_equal tt tt.
+    + move=> [x dir lo hi | e] c hc ii.
+      - by apply wequiv_for_rel_eq with checker_equal tt tt.
+      by apply wequiv_for_repeat_rel_eq with checker_equal tt.
     + by move=> > hc hc' ii; apply wequiv_while_rel_eq with checker_equal tt.
     move=> ????; apply wequiv_call_rel_eq with checker_equal tt => //.
     by move=> ???; apply: wequiv_fun_rec.
@@ -240,8 +242,8 @@ Section PROOFS.
     by t_xrbindP => gd3 /hc1 h1 /hc2; apply: gd_inclT.
   Qed.
 
-  Local Lemma Hfor : forall v dir lo hi c, Pc c -> Pr (Cfor v (dir,lo,hi) c).
-  Proof. by move=> ????? hc ii gd1 gd2 /= /hc. Qed.
+  Local Lemma Hfor : forall fi c, Pc c -> Pr (Cfor fi c).
+  Proof. by move=> ?? hc ii gd1 gd2 /= /hc. Qed.
 
   Local Lemma Hwhile : forall a c e ei c', Pc c -> Pc c' -> Pr (Cwhile a c e ei c').
   Proof.
@@ -816,12 +818,20 @@ Module RGP. Section PROOFS.
       + by split => //=; rewrite he'.
       + by move=> >; apply/valid_Mincl/merge_incl_l.
       by move=> >; apply/valid_Mincl/merge_incl_r.
-    + move=> v dir lo hi c hc ii d dc_ /=.
-      case: ifP => // hv; t_xrbindP => lo' hlo hi' hhi [d' c'] /loopP [d1] [/hc{}hc hincl1 hincl2] [<-] /=.
-      apply wequiv_for_rel_uincl_R with (checker_valid ii) d d' => //.
-      + by split => //=; rewrite hlo /= hhi.
+    + move=> [x dir lo hi | e] c hc ii d dc_ /=; t_xrbindP.
+      - move=> hv _ lo' hlo hi' hhi <- [d' c'].
+        move=> /loopP [d1] [/hc{}hc hincl1 hincl2] [<-] /=.
+        apply wequiv_for_rel_uincl_R with (checker_valid ii) d d' => //.
+        + by split => //=; rewrite hlo /= hhi.
+        + by move=> >; apply valid_Mincl.
+        + by split => //=; rewrite (negbTE hv).
+        apply wequiv_weaken with (valid d') (valid d1) => //.
+        by move=> >; apply valid_Mincl.
+      move=> _ e' he <- [d' c'].
+      move=> /loopP [d1] [/hc{}hc hincl1 hincl2] [<-] /=.
+      apply wequiv_for_repeat_rel_uincl_R with (checker_valid ii) d => //.
+      + by split => //=; rewrite he.
       + by move=> >; apply valid_Mincl.
-      + by split => //=; rewrite hv.
       apply wequiv_weaken with (valid d') (valid d1) => //.
       by move=> >; apply valid_Mincl.
     + move=> a c1 e ii' c2 hc1 hc2 ii d dc_ /=; t_xrbindP.

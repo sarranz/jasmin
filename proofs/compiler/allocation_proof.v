@@ -542,14 +542,22 @@ Section PROOF.
       + by apply: hc1 hcc1.
       by apply: hc2 hcc2.
     (* For *)
-    + move=> i d lo hi c hc ii dead_vars r1 r2 ii2 [] // i2 [ [d2 lo2] hi2] c2 /=.
-      t_xrbindP => /eqP <- rhi rlo hlo hhi /loopP [r2' []].
-      t_xrbindP => r2i hci hcc ??.
-      apply wequiv_for_rel_uincl with checker_alloc rhi r2i => //.
-      + by rewrite /= /check_es_alloc /check_es /= hlo /= hhi.
+    + move=> [i d lo hi | e] c hc ii dead_vars r1 r2 ii2 [] //
+        [i2 d2 lo2 hi2 | e2] c2 //=.
+      - t_xrbindP => /eqP <- rhi rlo hlo hhi /loopP [r2' []].
+        t_xrbindP => r2i hci hcc ??.
+        apply wequiv_for_rel_uincl with checker_alloc rhi r2i => //.
+        + by rewrite /= /check_es_alloc /check_es /= hlo /= hhi.
+        + by move=> >; apply: eq_alloc_incl.
+        + by move: hci; rewrite /= /check_lvals_alloc /check_var /= => ->.
+        apply wequiv_weaken with (st_eq_alloc r2i) (st_eq_alloc r2') => //.
+        + by move=> >; apply st_eq_alloc_incl.
+        by apply: hc hcc.
+      t_xrbindP => re he /loopP [r2' [hcc hi1 hi2]].
+      apply wequiv_for_repeat_rel_uincl with checker_alloc re => //.
+      + by rewrite /= /check_es_alloc /check_es /= he.
       + by move=> >; apply: eq_alloc_incl.
-      + by move: hci; rewrite /= /check_lvals_alloc /check_var /= => ->.
-      apply wequiv_weaken with (st_eq_alloc r2i) (st_eq_alloc r2') => //.
+      apply wequiv_weaken with (st_eq_alloc r2) (st_eq_alloc r2') => //.
       + by move=> >; apply st_eq_alloc_incl.
       by apply: hc hcc.
     (* While *)
@@ -660,7 +668,7 @@ Proof.
   case: ffd1 ffd2 => f1 fd1 [] f2 fd2.
   rewrite /check_fundef; t_xrbindP => _ r _ r'.
   rewrite /check_f_extra_s; t_xrbindP => /and4P[] /eqP -> _ _.
-  by case/and5P => _ /eqP -> _ /eqP -> /eqP ->.
+  by case/and5P => _ /eqP -> _ _ /andP[] /eqP -> /eqP ->.
 Qed.
 
 Lemma init_alloc_sprogP :
