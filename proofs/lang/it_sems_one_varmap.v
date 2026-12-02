@@ -36,7 +36,8 @@ this semantics explicitly kills these variables before executing the correspondi
 
 The semantics also ensures some properties:
 
- - No for loop
+ - No for loop over a range: only [repeat] loops remain; at the end of each
+   round of a [repeat] loop, the variables of [loop_kill] are killed
  - Calls to “rastack” functions are annotated with free variables
  - The sp_rsp local variable always hold the pointer to the top of the stack
  - The sp_rip local variable is assumed to hold the pointer to the static global data
@@ -147,6 +148,18 @@ Definition isem_while_round (c1 : cmd) (e : pexpr) (c2 : cmd) (s : Sv.t * estate
 Definition isem_while_loop (c1 : cmd) (e:pexpr) (c2: cmd) (s : Sv.t * estate) :
     itree E (Sv.t * estate) :=
   ITree.iter (isem_while_round c1 e c2) s.
+
+(* A round of a [repeat] loop: the body, then the variables of [kill] are set
+   to undefined and counted as written, as the variables killed by a call. *)
+Definition isem_repeat_round (kill : Sv.t) (c : cmd) (s : Sv.t * estate) :
+    itree E (Sv.t * estate) :=
+  s <- isem_cmd_ c s;;
+  Ret (Sv.union s.1 kill, with_vm s.2 (kill_vars kill (evm s.2))).
+
+Definition isem_repeat_loop (kill : Sv.t) (c : cmd) (ls : list Z) :
+    Sv.t * estate -> itree E (Sv.t * estate) :=
+  foldr (fun _ k s => s <- isem_repeat_round kill c s;; k s)
+        (fun s => Ret s) ls.
 
 End SEM_C.
 
@@ -268,7 +281,11 @@ with isem_ir (p : sprog) (i : instr_r) (s : estate) : itree E (Sv.t * estate) :=
     Ret (Sv.union fs.1 (fd_tmp_call p fn), kill_tmp_call p fn fs.2)
 
   | Cassert _ => Exception.throw ErrSemUndef
-  | Cfor _ _ => Exception.throw ErrSemUndef
+  | Cfor (FIrepeat e) c =>
+    rn <- isem_fi p (FIrepeat e) s;;
+    isem_repeat_loop isem_i p (loop_kill e) c rn (Sv.empty, s)
+
+  | Cfor (FIrange _ _ _ _) _ => Exception.throw ErrSemUndef
   end.
 
 Definition isem_cmd (p:sprog) c s :=

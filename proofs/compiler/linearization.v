@@ -7,6 +7,7 @@ From Coq Require Import ZArith Utf8.
 Import Relations.
 
 Require Import expr fexpr compiler_util label constant_prop one_varmap.
+Require Import loop_depth.
 Require Export linear linear_util.
 Import word_ssrZ.
 
@@ -171,6 +172,18 @@ Record linearization_params {asm_op : Type} {asmop : asmOp asm_op} :=
       -> seq (var * Z)   (* The list of variables to restore from a given offset *)
       -> Z            (* The offset for the stack pointer to restore*)
       -> seq fopn_args;
+
+    (* Return the arguments of the linear instruction that ends a [repeat]
+       loop, or [None] if the architecture has no loop that can end this way.
+       The argument is the variable that holds the loop count, if any.
+       The result [Some (w, i, e)] describes an instruction that, at the end
+       of each round, sets [i] to the decremented count (the binding is
+       committed if [w]) and loops again as long as [e], evaluated with this
+       binding, is true.
+     *)
+    lip_loop_end :
+      option var_i                   (* The variable holding the loop count. *)
+      -> option (bool * var_i * fexpr);
   }.
 
 (* Note on function calls:
@@ -369,6 +382,21 @@ Section EXPR.
 
 End EXPR.
 
+(* The count of a [repeat] loop as an expression of the linear language, and the
+   variable that holds it if there is one. The count is either a positive
+   constant that fits in a pointer, or a local variable of the type of pointers
+   read as an unsigned integer. *)
+Definition repeat_count (e : pexpr) : option (fexpr * option var_i) :=
+  match e with
+  | Pconst z =>
+    let%opt _ := oassert [&& 0 <? z & z <? wbase Uptr]%Z in
+    Some (fconst Uptr z, None)
+  | Papp1 (Oint_of_word Unsigned ws) (Pvar {| gs := Slocal; gv := x |}) =>
+    let%opt _ := oassert [&& ws == Uptr & vtype x == aword Uptr] in
+    Some (Fvar x, Some x)
+  | _ => None
+  end.
+
 Definition ovar_of_ra (ra : return_address_location) : option var :=
   match ra with
   | RAreg ra _ => Some ra
@@ -411,6 +439,11 @@ Definition frame_size (e: stk_fun_extra) : Z :=
     (sf_stk_sz e + sf_stk_extra_sz e)%Z
   else
     stack_frame_allocation_size e.
+
+(** Loop depth of a called function, as recorded in its extra data. *)
+Definition callee_loop_depth (fn : funname) : Z :=
+  if get_fundef (p_funcs p) fn is Some fd then sf_max_loop_depth (f_extra fd)
+  else 0%Z.
 
 (* Return a linear command that pushes variables to the stack.
  * The linear command `lp_push_to_save ii to_save` pushes each
@@ -517,8 +550,18 @@ Definition classify_cassgn (x: lval) (ty: atype) (e: pexpr) : cassign_kind :=
       Let _ := assert (if c2 is [::] then check_bool (to_fexpr b) else true)
         (E.ii_error ii "ill typed condition in linear") in
       check_fexpr ii b >> (check_c check_i c1 >> check_c check_i c2)
-    | Cfor _ _ =>
+    | Cfor (FIrange _ _ _ _) _ =>
       Error (E.ii_error ii "for found in linear")
+    | Cfor (FIrepeat e) c =>
+      Let cnt :=
+        o2r (E.ii_error ii "invalid repeat loop count") (repeat_count e)
+      in
+      Let _ :=
+        o2r
+          (E.ii_error ii "repeat loops are not supported on this architecture")
+          (lip_loop_end liparams cnt.2)
+      in
+      check_c check_i c
     | Cwhile _ c e _ c' =>
       match is_bool e with
       | Some false => check_c check_i c
@@ -651,6 +694,11 @@ Definition check_fd (fn: funname) (fd:sfundef) :=
                       stack_frame_allocation_size e <? wbase Uptr
                     & frame_size e <=? sf_stk_max e]%Z
                   (E.error "bad stack size") in
+  let depth := loop_depth_c callee_loop_depth fd.(f_body) in
+  Let _ :=
+    assert [&& 0 <=? sf_max_loop_depth e & depth <=? sf_max_loop_depth e]%Z
+      (E.error "bad loop depth")
+  in
   Let _ := assert match sf_return_address e with
                   | RAnone => ~~ (var_tmp2 \in map v_var fd.(f_res))
                   | RAreg ra tmp => convertible (vtype ra) (aword Uptr) && ov_type_ptr tmp
@@ -829,7 +877,21 @@ Fixpoint linear_i (i:instr) (lbl:label) (lc:lcmd) :=
               ++ lc
           )
     else (lbl, lc )
-  | Cfor _ _ => (lbl, lc)
+  | Cfor (FIrange _ _ _ _) _ => (lbl, lc) (* absurd case *)
+  | Cfor (FIrepeat e) c =>
+    match repeat_count e with
+    | Some (cnt, ox) =>
+      match lip_loop_end liparams ox with
+      | Some (w, x, ec) =>
+        let L := lbl in
+        let lbl := next_lbl L in
+        MkLI ii (Lloop_begin cnt) >;
+        MkLI ii (Llabel L) >;
+        linear_c linear_i c lbl (MkLI ii (Lloop_end w (x, ec) L) :: lc)
+      | None => (lbl, lc) (* absurd case *)
+      end
+    | None => (lbl, lc) (* absurd case *)
+    end
   end.
 
 Definition linear_body (fi: fun_info) (e: stk_fun_extra) (body: cmd) : label * lcmd :=
@@ -907,6 +969,7 @@ Definition linear_fd (fd: sfundef) :=
     ; lfd_stk_max := sf_stk_max e
     ; lfd_frame_size := frame_size e
     ; lfd_align_args := sf_align_args e
+    ; lfd_max_loop_depth := sf_max_loop_depth e
     |}).
 
 End FUN.

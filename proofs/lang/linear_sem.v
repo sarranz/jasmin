@@ -33,6 +33,7 @@ Context
   {sip : SemInstrParams asm_op syscall_state}
   {ovm_i : one_varmap_info}
   {vinfo : veneer_info}
+  {hwli : hw_loop_info}
   (P : lprog).
 
 Definition get_label (i : linstr) : option label :=
@@ -53,16 +54,22 @@ Record lstate := Lstate
   { lscs : syscall_state_t;
     lmem : mem;
     lvm  : Vm.t;
+    lloops : seq pointer;
+      (* stack of the counters of the hardware loops, innermost first *)
     lfn : funname;
     lpc  : nat; }.
 
 Definition to_estate (s:lstate) : estate := Estate s.(lscs) s.(lmem) s.(lvm).
-Definition of_estate (s:estate) fn pc := Lstate s.(escs) s.(emem) s.(evm) fn pc.
-Definition setpc (s:lstate) pc :=  Lstate s.(lscs) s.(lmem) s.(lvm) s.(lfn) pc.
-Definition setc (s:lstate) fn := Lstate s.(lscs) s.(lmem) s.(lvm) fn s.(lpc).
-Definition setcpc (s:lstate) fn pc := Lstate s.(lscs) s.(lmem) s.(lvm) fn pc.
+Definition of_estate (s:estate) lps fn pc :=
+  Lstate s.(escs) s.(emem) s.(evm) lps fn pc.
+Definition setpc (s:lstate) pc :=
+  Lstate s.(lscs) s.(lmem) s.(lvm) s.(lloops) s.(lfn) pc.
+Definition setc (s:lstate) fn :=
+  Lstate s.(lscs) s.(lmem) s.(lvm) s.(lloops) fn s.(lpc).
+Definition setcpc (s:lstate) fn pc :=
+  Lstate s.(lscs) s.(lmem) s.(lvm) s.(lloops) fn pc.
 Definition lset_estate' (ls : lstate) (s : estate) : lstate :=
-  Eval hnf in of_estate s ls.(lfn) ls.(lpc).
+  Eval hnf in of_estate s ls.(lloops) ls.(lfn) ls.(lpc).
 Definition lset_estate
   (ls : lstate) (scs : syscall_state) (m : mem) (vm : Vm.t) : lstate :=
   Eval hnf in lset_estate' ls {| escs := scs; emem := m; evm := vm; |}.
@@ -72,15 +79,17 @@ Definition lset_mem (ls : lstate) (m : mem) : lstate :=
   Eval hnf in lset_mem_vm ls m (lvm ls).
 Definition lset_vm (ls : lstate) (vm : Vm.t) : lstate :=
   Eval hnf in lset_mem_vm ls (lmem ls) vm.
+Definition lset_loops (ls : lstate) (lps : seq pointer) : lstate :=
+  Eval hnf in Lstate ls.(lscs) ls.(lmem) ls.(lvm) lps ls.(lfn) ls.(lpc).
 Definition lnext_pc (ls : lstate) : lstate :=
   Eval hnf in setpc ls (lpc ls).+1.
 
-Lemma to_estate_of_estate es fn pc:
-  to_estate (of_estate es fn pc) = es.
+Lemma to_estate_of_estate es lps fn pc:
+  to_estate (of_estate es lps fn pc) = es.
 Proof. by case: es. Qed.
 
 Lemma of_estate_to_estate ls :
-  of_estate (to_estate ls) (lfn ls) (lpc ls) = ls.
+  of_estate (to_estate ls) (lloops ls) (lfn ls) (lpc ls) = ls.
 Proof. by case: ls. Qed.
 
 
@@ -190,6 +199,20 @@ Definition eval_instr (i : linstr) (s1: lstate) : exec lstate :=
     if b then
       eval_jump (s1.(lfn),lbl) s1
     else ok (lnext_pc s1)
+  | Lloop_begin e =>
+    Let k := sem_fexpr s1.(lvm) e >>= to_pointer in
+    Let n := o2r ErrSemUndef hwloop_size in
+    Let _ := assert [&& size s1.(lloops) < n & k != 0%R] ErrLoop in
+    ok (lnext_pc (lset_loops s1 (k :: s1.(lloops))))
+  | Lloop_end w (i, e) lbl =>
+    Let _ := o2r ErrSemUndef hwloop_size in
+    Let: (k, ks) := uncons ErrLoop s1.(lloops) in
+    let k' := (k - 1)%R in
+    Let vm' := set_var s1.(lvm) i (Vword k') in
+    Let b := sem_fexpr vm' e >>= to_bool in
+    let s2 := if w then lset_vm s1 vm' else s1 in
+    if b then eval_jump (s1.(lfn), lbl) (lset_loops s2 (k' :: ks))
+    else ok (lnext_pc (lset_loops s2 ks))
   end.
 
 Definition step (s: lstate) : exec lstate :=
@@ -197,11 +220,12 @@ Definition step (s: lstate) : exec lstate :=
     eval_instr i s
   else type_error.
 
-Definition ls_export_initial scs m vm fn :=
+Definition ls_export_initial scs m vm lps fn :=
   {|
     lscs := scs;
     lmem := m;
     lvm := vm;
+    lloops := lps;
     lfn := fn;
     lpc := 0;
   |}.
@@ -291,13 +315,14 @@ Local Open Scope monad_scope.
 Definition ilsem (cond : lstate -> bool) (s:lstate) :=
   while cond istep s.
 
-Definition ilsem_exportcall (fn: funname) (es:estate) :=
-  let s := (ls_export_initial (escs es) (emem es) (evm es) fn) in
+Definition ilsem_exportcall (fn: funname) (es:estate) (lps : seq pointer) :=
+  let s := (ls_export_initial (escs es) (emem es) (evm es) lps fn) in
   fd <-ioget ErrType (get_fundef P.(lp_funcs) fn);;
   _ <- iresult (assert (lfd_export fd) ErrSemUndef);;
   s' <- ilsem (endpc fn) s;;
   let vm' := s'.(lvm) in
   _ <- iresult (assert (all (fun x => value_eqb (evm es).[x] vm'.[x]) (Sv.elements callee_saved)) ErrSemUndef);;
+  _ <- iresult (assert (s'.(lloops) == lps) ErrSemUndef);;
   Ret (to_estate s').
 
 Lemma i_lsem_body cond s : while_body cond istep s ≅ iresult (lsem_body cond s).
@@ -404,13 +429,14 @@ Definition mix_ilsem_fun (fn : funname) (ls : lstate) : itree E lstate :=
 Definition mix_ilsem cond s :=
   interp_mrec handle_call (mix_ilsteps cond s).
 
-Definition mix_ilsem_exportcall (fn: funname) (es:estate) :=
-  let s := (ls_export_initial (escs es) (emem es) (evm es) fn) in
+Definition mix_ilsem_exportcall (fn: funname) (es:estate) (lps : seq pointer) :=
+  let s := (ls_export_initial (escs es) (emem es) (evm es) lps fn) in
   fd <-ioget ErrType (get_fundef P.(lp_funcs) fn);;
   _ <- iresult (assert (lfd_export fd) ErrSemUndef);;
   s' <- mix_ilsem_fun fn s;;
   let vm' := s'.(lvm) in
   _ <- iresult (assert (all (fun x => value_eqb (evm es).[x] vm'.[x]) (Sv.elements callee_saved)) ErrSemUndef);;
+  _ <- iresult (assert (s'.(lloops) == lps) ErrSemUndef);;
   Ret (to_estate s').
 
 Lemma mix_ilsteps_eq cond s : mix_ilsteps cond s ≈ mix_steps istep is_call check_call cond s.
@@ -465,12 +491,12 @@ Proof.
   apply eqit_Tau_l; reflexivity.
 Qed.
 
-Lemma mix_ilsem_exportcall_ilsem_exportcall fn s :
+Lemma mix_ilsem_exportcall_ilsem_exportcall fn s lps :
   xrutt.xrutt
     (core_logics.errcutoff (is_error wE)) core_logics.nocutoff
     rutt_extras.RPre_eq rutt_extras.RPost_eq
     eq
-    (mix_ilsem_exportcall fn s) (ilsem_exportcall fn s).
+    (mix_ilsem_exportcall fn s lps) (ilsem_exportcall fn s lps).
 Proof.
 rewrite /mix_ilsem_exportcall /ilsem_exportcall.
 apply (xrutt_bind (RR := (fun fd fd' => fd = fd' /\ get_fundef P.(lp_funcs) fn = Some fd))).
@@ -484,6 +510,9 @@ move=> [] [] hfn.
 apply: (xrutt_bind (RR := eq)); last first.
 - move=> s' _ <-; apply: (xrutt_bind (RR := eq)).
   - case: all => /=; first by apply xrutt_Ret.
+    apply: xrutt_Vis => //=; by exists erefl.
+  move=> [] [] _; apply: (xrutt_bind (RR := eq)).
+  - case: (s'.(lloops) == lps) => /=; first by apply xrutt_Ret.
     apply: xrutt_Vis => //=; by exists erefl.
   by move=> [] [] _; apply xrutt_Ret.
 rewrite /mix_ilsem_fun /mrec /= /handle_call_cond /fn_is_export.

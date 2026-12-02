@@ -100,6 +100,7 @@ Record asmmem : Type := AsmMem {
   asm_regx : regxmap;
   asm_xreg : xregmap;
   asm_flag : rflagmap;
+  asm_loops : seq pointer; (* counters of the hardware loops *)
 }.
 
 Record asm_state := AsmState {
@@ -141,7 +142,8 @@ Class asm_syscall_sem := {
       eval_syscall o s1 = ok s2 ->
       [/\ forall r, r \in syscall_preserved -> preserved_register r s1 s2
         , s1.(asm_rip) = s2.(asm_rip)
-        & stack_stable s1.(asm_mem) s2.(asm_mem)
+        , stack_stable s1.(asm_mem) s2.(asm_mem)
+        & s1.(asm_loops) = s2.(asm_loops)
       ];
 }.
 
@@ -188,6 +190,7 @@ Definition veneer_kill (m : asmmem) : asmmem :=
    ; asm_regx := m.(asm_regx)
    ; asm_xreg := m.(asm_xreg)
    ; asm_flag := m.(asm_flag)
+   ; asm_loops := m.(asm_loops)
   |}.
 
 Definition st_veneer (s : asm_state) : asm_state :=
@@ -386,6 +389,7 @@ Definition mem_write_rflag (s : asmmem) (f:rflag_t) (b:option bool) :=
      asm_rip  := s.(asm_rip);
      asm_xreg := s.(asm_xreg);
      asm_flag := RflagMap.set s.(asm_flag) f (o2rflagv b);
+     asm_loops := s.(asm_loops);
    |}.
 
 (* -------------------------------------------------------------------- *)
@@ -398,6 +402,7 @@ Definition mem_write_mem al (l : pointer) sz (w : word sz) (s : asmmem) :=
      asm_rip  := s.(asm_rip);
      asm_xreg := s.(asm_xreg);
      asm_flag := s.(asm_flag);
+     asm_loops := s.(asm_loops);
   |}.
 
 (* -------------------------------------------------------------------- *)
@@ -421,6 +426,7 @@ Definition mem_write_reg (f: msb_flag) (r: reg_t) sz (w: word sz) (m: asmmem) :=
     asm_rip  := m.(asm_rip);
     asm_xreg := m.(asm_xreg);
     asm_flag := m.(asm_flag);
+    asm_loops := m.(asm_loops);
   |}.
 
 (* -------------------------------------------------------------------- *)
@@ -433,6 +439,7 @@ Definition mem_write_regx (f: msb_flag) (r: regx_t) sz (w: word sz) (m: asmmem) 
     asm_rip  := m.(asm_rip);
     asm_xreg := m.(asm_xreg);
     asm_flag := m.(asm_flag);
+    asm_loops := m.(asm_loops);
   |}.
 
 (* -------------------------------------------------------------------- *)
@@ -445,6 +452,20 @@ Definition mem_write_xreg (f: msb_flag) (r: xreg_t) sz (w: word sz) (m: asmmem) 
     asm_rip  := m.(asm_rip);
     asm_xreg := XRegMap.set m.(asm_xreg) r (word_extend f (m.(asm_xreg) r) w);
     asm_flag := m.(asm_flag);
+    asm_loops := m.(asm_loops);
+  |}.
+
+(* -------------------------------------------------------------------- *)
+Definition mem_write_loops (m : asmmem) (ls : seq pointer) : asmmem :=
+  {|
+    asm_mem  := m.(asm_mem);
+    asm_scs  := m.(asm_scs);
+    asm_reg  := m.(asm_reg);
+    asm_regx := m.(asm_regx);
+    asm_rip  := m.(asm_rip);
+    asm_xreg := m.(asm_xreg);
+    asm_flag := m.(asm_flag);
+    asm_loops := ls;
   |}.
 
 (* -------------------------------------------------------------------- *)
@@ -521,6 +542,34 @@ Definition eval_PUSH (w: wreg) (s: asm_state) : exec asm_state :=
   let m := mem_write_reg MSB_CLEAR ad_rsp (sp - wrepr Uptr (wsize_size Uptr))%R m in
   ok {| asm_m := m ; asm_f := s.(asm_f) ; asm_c := s.(asm_c) ; asm_ip := s.(asm_ip).+1 |}.
 
+(* -------------------------------------------------------------------------- *)
+
+Definition eval_BEGINLOOP (c : loop_count) (s : asm_state) : exec asm_state :=
+  let n :=
+    match c with
+    | LCReg r => s.(asm_reg) r
+    | LCImm n => n
+    end
+  in
+  Let depth := o2r ErrSemUndef ad_loop_depth in
+  Let _ := assert [&& size s.(asm_loops) < depth & n != 0%R] ErrLoop in
+  ok (st_update_next (mem_write_loops s.(asm_m) (n :: s.(asm_loops))) s).
+
+Definition eval_ENDLOOP
+  (c : loop_cond_t) (lbl : label) (s : asm_state) : exec asm_state :=
+  Let _ := o2r ErrSemUndef ad_loop_depth in
+  Let: (k, ks) := uncons ErrLoop s.(asm_loops) in
+  let k' := (k - 1)%R in
+  let m :=
+    if loop_cond_commit c is Some r then mem_write_reg MSB_CLEAR r k' s.(asm_m)
+    else s.(asm_m)
+  in
+  Let b := eval_loop_cond m.(asm_reg) (st_get_rflag m) k' c in
+  if b then
+    Let ip := find_label lbl s.(asm_c) in
+    ok (st_write_ip ip.+1 (st_update_next (mem_write_loops m (k' :: ks)) s))
+  else ok (st_update_next (mem_write_loops m ks) s).
+
 (* -------------------------------------------------------------------- *)
 Section PROG.
 
@@ -557,6 +606,8 @@ Definition eval_instr (i : asm_i_r) (s: asm_state) : exec asm_state :=
       eval_JMP p lbl s
     else type_error
   | Jcc   lbl ct => eval_Jcc lbl ct s
+  | BEGINLOOP c => eval_BEGINLOOP c s
+  | ENDLOOP c lbl => eval_ENDLOOP c lbl s
   | JAL d lbl =>
       if return_address_from s is Some ra then
         (* The return address is written first, then the veneer destroys
@@ -673,11 +724,41 @@ Proof.
   by rewrite mem_write_reg_invariant.
 Qed.
 
+Lemma mem_write_loops_invariant s ls :
+  mem_write_loops s ls ≡ s.
+Proof. by []. Qed.
+
+Lemma eval_BEGINLOOP_invariant c s s' :
+  eval_BEGINLOOP c s = ok s' ->
+  s ≡ s'.
+Proof.
+rewrite /eval_BEGINLOOP; t_xrbindP => _ _ _ <- /=.
+by symmetry; apply: mem_write_loops_invariant.
+Qed.
+
+Lemma eval_ENDLOOP_invariant c lbl s s' :
+  eval_ENDLOOP c lbl s = ok s' ->
+  s ≡ s'.
+Proof.
+rewrite /eval_ENDLOOP; t_xrbindP => _ _ /= -[k ks] _ /=.
+set m := if loop_cond_commit c is Some r then _ else _.
+have hm : m ≡ s.
++ by rewrite /m; case: loop_cond_commit => [r|] //.
+t_xrbindP => b _; case: b => [|] /=.
++ t_xrbindP => ip _ <- /=.
+  transitivity m; symmetry; first exact: hm.
+  exact: mem_write_loops_invariant.
+move=> /ok_inj <- /=.
+transitivity m; symmetry; first exact: hm.
+exact: mem_write_loops_invariant.
+Qed.
+
 Lemma eval_instr_invariant (i: asm_i_r) (s s': asm_state) :
   eval_instr i s = ok s' →
   s ≡ s'.
 Proof.
-  case: i => [ | ? ? | ? ? | ? | ? | ? ? | ? ? | ? | | ? ? | ? | ?? | ?] /=.
+  case: i =>
+    [ | ? ? | ? ? | ? | ? | ? ? | ? ? | ? | | ? ? | ? | ?? | ? | ? | ? ?] /=.
   1, 2: by move => /ok_inj <-.
   - by case: encode_label => // ? /ok_inj <-.
   - exact: eval_JMP_invariant.
@@ -695,10 +776,12 @@ Proof.
     by case: decode_label => // ? /eval_JMP_invariant <-.
   - by rewrite /eval_op /exec_instr_op; t_xrbindP => ? ? ? /mem_write_vals_invariant -> <-.
   - t_xrbindP => m hm <-.
-    have /= [_ hrip hss] := eval_syscall_preserves hm.
+    have /= [_ hrip hss _] := eval_syscall_preserves hm.
     by split.
   - by move=> [<-].
-  by move=> _ [<-].
+  - by move=> _ [<-].
+  - exact: eval_BEGINLOOP_invariant.
+  exact: eval_ENDLOOP_invariant.
 Qed.
 
 Lemma fetch_and_eval_invariant (s s': asm_state) :
@@ -808,6 +891,7 @@ Definition iasmsem_exportcall (p : asm_prog) (fn : funname) (m : asmmem) :=
   let m' := s'.(asm_m) in
   _ <- iresult
          (assert (all (fun x => preserved_registerb x m m') callee_saved) ErrSemUndef);;
+  _ <- iresult (assert (m'.(asm_loops) == m.(asm_loops)) ErrSemUndef);;
   Ret m'.
 
 End ITREE.

@@ -66,7 +66,8 @@ Section WRITE1.
     | Csyscall xs o _ => vrvs_rec (Sv.union s syscall_kill) (to_lvals (syscall_sig o).(scs_vout))
     | Cassert _       => s
     | Cif   _ c1 c2   => foldl write_I_rec (foldl write_I_rec s c2) c1
-    | Cfor  fi c      => foldl write_I_rec (write_fi_rec s fi) c
+    | Cfor  fi c      =>
+      foldl write_I_rec (Sv.union (write_fi_rec s fi) (loop_kill_fi fi)) c
     | Cwhile _ c _ _ c' => foldl write_I_rec (foldl write_I_rec s c') c
     | Ccall _ fn _    => Sv.union s (writefun_ra_call fn)
     end
@@ -135,6 +136,16 @@ Section CHECK.
         else wloop n' (Sv.union D2 D)
       else Error (E.ii_loop_iterator ii).
 
+    (* repeat c: the body runs at least once, and the variables of [kill] are
+       killed at the end of each round *)
+    Fixpoint rloop (kill: Sv.t) (n: nat) (D: Sv.t) :=
+      if n is S n' then
+        Let D1 := check_c D c1 in
+        let D2 := Sv.union D1 kill in
+        if Sv.subset D2 D then ok D2
+        else rloop kill n' (Sv.union D2 D)
+      else Error (E.ii_loop_iterator ii).
+
   End CHECK_c.
 
   Section CHECK_i.
@@ -178,8 +189,11 @@ Section CHECK.
       Let D1 := check_c (check_i sz) D c1 in
       Let D2 := check_c (check_i sz) D c2 in
       ok (Sv.union D1 D2)
-    | Cfor _ _ =>
+    | Cfor (FIrange _ _ _ _) _ =>
       Error (E.internal_error ii "for loop should be unrolled")
+    | Cfor (FIrepeat e) c =>
+      Let _ := check_e ii D e in
+      rloop (check_i sz) ii c (loop_kill e) loop_counter D
     | Cwhile _ c e _ c' =>
       if is_false e then check_c (check_i sz) D c
       else wloop (check_i sz) ii c (read_e e) c' loop_counter D

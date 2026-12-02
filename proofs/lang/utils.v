@@ -217,6 +217,18 @@ Definition ok_inj {E A} {a a': A} (H: Ok E a = ok a') : a = a' :=
 Definition Error_inj {E A} (a a': E) (H: @Error E A a = Error a') : a = a' :=
   let 'Logic.eq_refl := H in Logic.eq_refl.
 
+(* [is_X] checks if a value is built with a given constructor, and returns the
+   children of the value if it is. The error [e] is returned otherwise. *)
+Definition is2r eT X Y (is_X : X -> option Y) (e : eT) (x : X) : result eT Y :=
+  o2r e (is_X x).
+
+(* The children of a non-empty list: its head and its tail. *)
+Definition is_cons {X} (xs : seq X) : option (X * seq X) :=
+  if xs is x :: xs' then Some (x, xs') else None.
+
+Definition uncons eT X (e : eT) (xs : seq X) : result eT (X * seq X) :=
+  is2r is_cons e xs.
+
 Definition assert E (b: bool) (e: E) : result E unit :=
   if b then ok tt else Error e.
 
@@ -236,7 +248,8 @@ Definition assertion_label := string.
 
 Variant error :=
  | ErrOob | ErrAddrUndef | ErrAddrInvalid | ErrStack | ErrType | ErrArith | ErrSemUndef
- | ErrAssert of assertion_label.
+ | ErrAssert of assertion_label
+ | ErrLoop.
 
 Definition exec t := result error t.
 

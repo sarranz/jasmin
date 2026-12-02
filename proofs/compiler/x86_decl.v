@@ -324,6 +324,10 @@ Definition x86_camem_cond_pp (checker : x86_camem_cond) : seq string :=
   | CAmemC_x86_base r => [:: "[" ++ register_to_string r ++ "]" ]
   end%string.
 
+(* Loop-end conditions (see [loop_cond_t] in arch_decl.v): the loop goes on
+   while RCX is nonzero, as with the [rep] prefix of the string instructions. *)
+Variant x86_loop_cond :=
+  | LoopCond_RCX_nz.
 
 #[global]
 Instance x86_decl : arch_decl register register_ext xmm_register rflag condt :=
@@ -344,6 +348,9 @@ Instance x86_decl : arch_decl register register_ext xmm_register rflag condt :=
   ; camem_cond_eqC := eqTC_x86_camem_cond
   ; camem_cond_pp := x86_camem_cond_pp
   ; check_CAmem := x86_check_CAmem
+  ; ad_loop_depth := Some 1
+  ; loop_cond_t := x86_loop_cond
+  ; ad_loop_commits := true
   }.
 
 Definition x86_linux_call_conv : calling_convention :=

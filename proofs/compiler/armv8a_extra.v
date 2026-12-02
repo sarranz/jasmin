@@ -192,15 +192,11 @@ Definition asm_args_of_opn_args
 
 Definition uncons_LLvar
   (ii : instr_info) (les : seq lexpr) : cexec (var_i * seq lexpr) :=
-  if les is LLvar x :: les
-  then ok (x, les)
-  else Error (E.internal_error ii "invalid lvals").
+  is2r is_cons_LLvar (E.internal_error ii "invalid lvals") les.
 
 Definition uncons_wconst
   (ii : instr_info) (res : seq rexpr) : cexec (Z * seq rexpr) :=
-  if res is Rexpr (Fapp1 (Oword_of_int _) (Fconst imm)) :: res'
-  then ok (imm, res')
-  else Error (E.internal_error ii "invalid arguments").
+  is2r is_cons_rwconst (E.internal_error ii "invalid arguments") res.
 
 Definition smart_li_args ii ws les res :=
   (* [ARMv8AFopn_core.li] materializes immediates at the two A64 operand

@@ -152,6 +152,14 @@ Record asm_gen_params :=
   {
     agp_assemble_cond : instr_info -> fexpr -> cexec cond_t;
       (* Assemble an expression into an architecture-specific condition. *)
+
+    agp_loop_begin_ok : loop_count -> bool;
+      (* Whether the instruction that starts a loop accepts this count. *)
+
+    agp_assemble_loop_end :
+      instr_info -> bool -> var_i -> fexpr -> cexec loop_cond_t;
+      (* Assemble the arguments of the linear instruction that ends a loop into
+         a condition of the end of a loop. *)
   }.
 
 Context
@@ -679,6 +687,22 @@ Definition assemble_declassify rip ii d es :=
 Definition is_not_app1 e : bool :=
   if e is Rexpr (Fapp1 _ _) then false else true.
 
+(* The count of a loop is either a register or a constant of the size of
+   pointers. *)
+Definition assemble_loop_count ii (e : fexpr) : cexec loop_count :=
+  match e with
+  | Fvar x =>
+    Let r := of_var_e ii x in
+    ok (LCReg r)
+  | Fapp1 (Oword_of_int ws) (Fconst z) =>
+    Let _ :=
+      assert (ws == Uptr)
+        (E.error ii (pp_s "invalid size of the count of a loop"))
+    in
+    ok (LCImm (wrepr Uptr z))
+  | _ => Error (E.error ii (pp_s "invalid count of a loop"))
+  end.
+
 Definition assemble_i (rip : var) (i : linstr) : cexec (seq asm_i) :=
   let '{| li_ii := ii; li_i := ir; |} := i in
   let mk i := {| asmi_i := i ; asmi_ii := ii |} in
@@ -713,6 +737,25 @@ Definition assemble_i (rip : var) (i : linstr) : cexec (seq asm_i) :=
   | Lcond e l =>
       Let cond := assemble_cond ii e in
       ok [:: mk (Jcc l cond) ]
+
+  | Lloop_begin e =>
+      Let _ :=
+        assert
+          (isSome ad_loop_depth)
+          (E.error ii
+            (pp_s "hardware loops are not supported on this architecture"))
+      in
+      Let c := assemble_loop_count ii e in
+      Let _ :=
+        assert
+          (agp_loop_begin_ok agparams c)
+          (E.error ii (pp_s "invalid count of a loop for this architecture"))
+      in
+      ok [:: mk (BEGINLOOP c) ]
+
+  | Lloop_end w (x, e) l =>
+      Let c := agp_assemble_loop_end agparams ii w x e in
+      ok [:: mk (ENDLOOP c l) ]
 
   | Lsyscall o =>
       ok [:: mk (SysCall o) ]
@@ -765,6 +808,7 @@ Definition assemble_fd (rip rsp : var) (fd : lfundef) :=
      ; asm_fd_total_stack := lfd_total_stack fd
      ; asm_fd_align_args := lfd_align_args fd
      ; asm_fd_info := lfd_info fd
+     ; asm_fd_max_loop_depth := lfd_max_loop_depth fd
     |} in
 
   Let _ := assert (check_call_conv fd)
@@ -824,6 +868,7 @@ Definition all_vars :=
   syscall_preserved := sv_of_list var_of_asm_typed_reg syscall_preserved;
   vflags       := vflags;
   vflagsP      := vflagsP;
+  loop_commits := ad_loop_commits;
 }.
 
 (* The registers a linker-inserted veneer may destroy in front of a call
@@ -836,6 +881,12 @@ Definition all_vars :=
    own, and an empty set constrains nothing. *)
 #[global] Instance veneer_i : one_varmap.veneer_info := {|
   call_kill := sv_of_list to_var veneer_regs;
+|}.
+
+(* The number of hardware loops that can be nested in the linear language is
+   the one of the architecture. *)
+#[global] Instance hwloop_i : one_varmap.hw_loop_info := {|
+  hwloop_size := ad_loop_depth;
 |}.
 
 End OVM_I.

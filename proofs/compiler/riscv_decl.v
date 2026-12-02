@@ -222,6 +222,9 @@ Instance riscv_decl : arch_decl register register_ext xregister rflag condt :=
   ; camem_cond_eqC := eqTC_riscv_camem_cond
   ; camem_cond_pp := riscv_camem_cond_pp
   ; check_CAmem := riscv_check_CAmem
+  ; ad_loop_depth := None
+  ; loop_cond_t := empty
+  ; ad_loop_commits := false
   }.
 
 Definition riscv_linux_call_conv : calling_convention :=

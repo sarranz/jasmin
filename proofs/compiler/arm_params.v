@@ -165,6 +165,7 @@ Definition arm_liparams : linearization_params :=
        through [arm_tmp2]. *)
     lip_lstores := lstores_imm_dfl arm_tmp2 arm_lstore ARMFopn.smart_addi (fun _ => is_ldst_offset);
     lip_lloads  := lloads_imm_dfl arm_tmp2 arm_lload  ARMFopn.smart_addi (fun _ => is_ldst_offset);
+    lip_loop_end := fun _ => None;
   |}.
 
 End LINEARIZATION.
@@ -286,6 +287,13 @@ Fixpoint assemble_cond ii (e : fexpr) : cexec condt :=
 Definition arm_agparams : asm_gen_params :=
   {|
     agp_assemble_cond := assemble_cond;
+    agp_loop_begin_ok := fun _ => false;
+    agp_assemble_loop_end :=
+      fun ii _ _ _ =>
+        Error
+          (asm_gen.E.error ii
+            (compiler_util.pp_s
+              "hardware loops are not supported on this architecture"));
   |}.
 
 (* ------------------------------------------------------------------------ *)

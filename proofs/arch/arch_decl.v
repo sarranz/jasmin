@@ -118,6 +118,14 @@ Class arch_decl (reg regx xreg rflag cond : Type) :=
   ; camem_cond_eqC : eqTypeC camem_cond
   ; camem_cond_pp : camem_cond -> seq string  (* the accepted shapes, for error messages *)
   ; check_CAmem : camem_cond -> address_ reg reg_size -> bool
+  ; ad_loop_depth : option nat
+      (* Number of hardware loops that can be nested; [None] if the
+         architecture has no hardware loop. *)
+  ; loop_cond_t : Type
+      (* Conditions with which a hardware loop ends. *)
+  ; ad_loop_commits : bool
+      (* Whether the instruction that ends a loop writes the decremented count
+         back to the register that holds it. *)
   }.
 
 #[global]
@@ -760,6 +768,12 @@ Definition instr_desc (o:asm_op_msb_t) : instr_desc_t :=
 
 (* -------------------------------------------------------------------- *)
 (* Assembly language. *)
+
+Variant loop_count : Type :=
+| LCReg of reg_t
+| LCImm of pointer
+.
+
 Variant asm_i_r : Type :=
   | ALIGN
   | LABEL of label_kind & label
@@ -776,7 +790,10 @@ Variant asm_i_r : Type :=
   | AsmOp  of asm_op_t' & asm_args
   | SysCall of syscall_t
   | Declassify_val of ltype & asm_arg
-  | Declassify_mem of Z & address.
+  | Declassify_mem of Z & address
+  (* Hardware loops *)
+  | BEGINLOOP of loop_count
+  | ENDLOOP of loop_cond_t & label. (* label to loop back *)
 
 Record asm_i : Type := MkAI { asmi_ii : instr_info; asmi_i : asm_i_r }.
 
@@ -816,6 +833,7 @@ Record asm_fundef := XFundef
   ; asm_fd_total_stack: Z
   ; asm_fd_align_args : seq wsize
   ; asm_fd_info  : fun_info
+  ; asm_fd_max_loop_depth : Z
   }.
 
 Record asm_prog : Type :=
@@ -942,6 +960,13 @@ Class asm (reg regx xreg rflag cond asm_op: Type) :=
   { _arch_decl   : arch_decl reg regx xreg rflag cond
   ; _asm_op_decl : asm_op_decl asm_op
   ; eval_cond   : (reg_t -> word reg_size) -> (rflag_t -> exec bool) -> cond_t -> exec bool
+  ; eval_loop_cond :
+      (reg_t -> word reg_size) -> (rflag_t -> exec bool) -> word reg_size ->
+      loop_cond_t -> exec bool
+      (* The registers, the flags, the decremented count (also written to
+         [loop_cond_commit] beforehand) and the condition of the loop end. *)
+  ; loop_cond_commit : loop_cond_t -> option reg_t
+      (* The register that receives the decremented count, if any. *)
   }.
 
 #[global]

@@ -113,6 +113,7 @@ compiler/linear_util.v
 compiler/linearization.v
 compiler/load_constants_in_cond.v
 compiler/load_constants_in_cond_proof.v
+compiler/loop_depth.v
 compiler/lowering.v
 compiler/lower_glob_load.v
 compiler/lower_glob_load_proof.v
