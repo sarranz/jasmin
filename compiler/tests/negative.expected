@@ -2392,14 +2392,13 @@ fail/x86-64/repeat_const_count.jazz:
 
 "fail/x86-64/repeat_const_count.jazz", line 5 (2-42):
 compilation error in function repeat_const_count:
-linearization: repeat loops are not supported on this architecture
+linearization: the count of a repeat loop must be held in a variable on this architecture
 
 fail/x86-64/repeat_count_after.jazz:
 
-"fail/x86-64/repeat_count_after.jazz", line 7 (2-9):
-internal compilation error in function repeat_count_after:
-  one-varmap checker: modified expression : RCX
-Please report at https://github.com/jasmin-lang/jasmin/issues
+"fail/x86-64/repeat_count_after.jazz", line 6 (2-42):
+compilation error in function repeat_count_after:
+register allocation: variable c holds the count of a repeat loop, is overwritten by it, and cannot be read after the loop
 
 fail/x86-64/repeat_count_expr.jazz:
 
@@ -2409,10 +2408,9 @@ linearization: invalid repeat loop count
 
 fail/x86-64/repeat_count_in_body.jazz:
 
-"fail/x86-64/repeat_count_in_body.jazz", line 7 (4-16):
-internal compilation error in function repeat_count_in_body:
-  one-varmap checker: modified expression : RCX
-Please report at https://github.com/jasmin-lang/jasmin/issues
+"fail/x86-64/repeat_count_in_body.jazz", line 6 (2) to line 9 (3):
+compilation error in function repeat_count_in_body:
+register allocation: variable c holds the count of a repeat loop, is overwritten by it, and cannot be read in the loop body
 
 fail/x86-64/repeat_nested.jazz:
 

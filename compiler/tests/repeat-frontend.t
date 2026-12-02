@@ -30,7 +30,7 @@ The program after typing.
       x = x +64u (64u) 3; /* u64 */
     }
     repeat (uint /* of u64 */) c {
-      x = x +64u c; /* u64 */
+      x = x +64u (64u) 5; /* u64 */
     }
     inline int i;
     for i = 0 to 2 {
@@ -110,7 +110,7 @@ The program after register allocation.
       OF.87, CF.91, SF.88, PF.90, ZF.89, RAX.62 = #ADD_64(RAX.62, (64u) 3);
     }
     repeat (uint /* of u64 */) RCX.61 {
-      OF.87, CF.91, SF.88, PF.90, ZF.89, RAX.62 = #ADD_64(RAX.62, RCX.61);
+      OF.87, CF.91, SF.88, PF.90, ZF.89, RAX.62 = #ADD_64(RAX.62, (64u) 5);
     }
     repeat 2 {
       
