@@ -1333,6 +1333,33 @@ let rec has_repeat_i i =
 
 and has_repeat c = List.exists has_repeat_i c
 
+(* The end of each iteration of a [repeat] loop overwrites its count variable,
+   when the architecture has a count register. This variable cannot be read
+   after the loop nor in the loop body: this must be called on a function whose
+   variables still have their user names. *)
+let check_repeat_counts (f: ('info, 'asm) func) : unit =
+  let error i x where =
+    hierror_reg ~loc:(Lmore i.i_loc) ~funname:f.f_name.fn_name
+      "variable %a holds the count of a repeat loop, is overwritten by it, \
+       and cannot be read %s"
+      pp_var x where
+  in
+  let check i =
+    match i.i_desc with
+    | Cfor (FIrepeat e, body) ->
+      begin match Sv.elements (vars_e e) with
+      | [ x ] ->
+        if Sv.mem x (snd i.i_info) then error i x "after the loop";
+        begin match body with
+        | j :: _ when Sv.mem x (fst j.i_info) -> error i x "in the loop body"
+        | _ -> ()
+        end
+      | _ -> ()
+      end
+    | _ -> ()
+  in
+  iter_instr check (Liveness.live_fd false f).f_body
+
 let global_allocation return_addresses (funcs: ('info, 'asm) func list) :
   (unit, 'asm) func list * (funname -> Sv.t) * (var -> var) * (funname -> Sv.t) =
   (* Preprocessing of functions:
@@ -1355,6 +1382,7 @@ let global_allocation return_addresses (funcs: ('info, 'asm) func list) :
   let is_subroutine f =
     match f.f_cc with Subroutine -> true | Export | Internal -> false in
   let preprocess f =
+    Option.may (fun _ -> check_repeat_counts f) Arch.loop_count_var;
     let f = f |> Ssa.split_live_ranges false in
     Hf.add liveness_table f.f_name (Liveness.live_fd true f);
     let ra = Hf.find return_addresses f.f_name in

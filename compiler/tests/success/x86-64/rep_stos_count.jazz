@@ -1,0 +1,26 @@
+// The loop overwrites its count variable: it can be written again after the
+// loop and read afterwards, and a copy of the count is not overwritten.
+// The count is (n % 256) + 1: a repeat count must be positive.
+
+export fn count_rewritten(reg u64 p n, reg u8 v) -> reg u64 {
+  reg u64 c = n;
+  reg u8 a = v;
+  c &= 255;
+  c += 1;
+  repeat c { [:u8 p], p = #STOS_8(a, p); }
+  c = 7;
+  p += c;
+  return p;
+}
+
+export fn count_copy(reg u64 p n, reg u8 v) -> reg u64 {
+  reg u64 c = n;
+  reg u64 d;
+  reg u8 a = v;
+  c &= 255;
+  c += 1;
+  d = c;
+  repeat c { [:u8 p], p = #STOS_8(a, p); }
+  p += d;
+  return p;
+}

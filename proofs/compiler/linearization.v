@@ -558,7 +558,14 @@ Definition classify_cassgn (x: lval) (ty: atype) (e: pexpr) : cassign_kind :=
       in
       Let _ :=
         o2r
-          (E.ii_error ii "repeat loops are not supported on this architecture")
+          (E.gen_error false (Some ii)
+             (pp_nobox
+                (if cnt.2 is None then
+                   [:: pp_s "the count of a repeat loop must be held in a";
+                       pp_s " variable on this architecture"]
+                 else
+                   [:: pp_s "this count of a repeat loop is not supported";
+                       pp_s " on this architecture"])))
           (lip_loop_end liparams cnt.2)
       in
       check_c check_i c
