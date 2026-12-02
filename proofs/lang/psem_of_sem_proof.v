@@ -248,7 +248,9 @@ Proof.
     by t_xrbindP => -[[??]?] /= /hsyscall -> [<-] /=; eauto.
   + by move=> a ii; apply wequiv_noassert.
   + by move=> > hc1 hc2 ii; apply wequiv_if_rel_eq with checker_st_eq tt tt tt.
-  + by move=> > hc ii; apply wequiv_for_rel_eq with checker_st_eq tt tt.
+  + move=> fi c hc ii; case: fi => [i dir lo hi | e].
+    * by apply wequiv_for_rel_eq with checker_st_eq tt tt.
+    by apply wequiv_for_repeat_rel_eq with checker_st_eq tt.
   + by move=> > hc hc' ii; apply wequiv_while_rel_eq with checker_st_eq tt.
   move=> ????; apply wequiv_call_rel_eq with checker_st_eq tt => //.
   by move=> ?? <-; apply: wequiv_fun_rec.
