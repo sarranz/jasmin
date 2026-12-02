@@ -221,13 +221,15 @@ Proof. done. Qed.
 Lemma mem_equiv_if e c1 c2 : Pc c1 → Pc c2 → Pr (Cif e c1 c2).
 Proof. move=> h1 h2 ii s1 s2 /=; t_xrbindP => ??; case: ifP => ?; [apply h1 | apply h2]. Qed.
 
-Lemma mem_equiv_for v dir lo hi c : Pc c → Pr (Cfor v (dir, lo, hi) c).
+Lemma mem_equiv_for fi c : Pc c → Pr (Cfor fi c).
 Proof.
-  move=> h ii s1 s2 /=; t_xrbindP => ? _.
-  elim: wrange s1 => /=; t_xrbindP.
-  + by move=> ? <-.
-  move=> ?? hrec ??? /write_var_memP A /h B /hrec C.
-  rewrite A; etransitivity; [ exact: B | exact: C ].
+  move=> h ii s1 s2 /=; t_xrbindP => rn _.
+  elim: rn s1 => [ | j js ih] s1 /=.
+  + by move=> [<-].
+  t_xrbindP => sB sA hA hB hrec.
+  have [vm heq _] := init_iteration_estateP hA.
+  have hmem : emem s1 = emem sA by rewrite heq.
+  rewrite hmem; etransitivity; [exact: (h _ _ hB) | exact: (ih _ hrec)].
 Qed.
 
 Lemma mem_equiv_while a c e info c' : Pc c → Pc c' → Pr (Cwhile a c e info c').

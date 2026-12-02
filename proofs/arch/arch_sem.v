@@ -732,25 +732,25 @@ Lemma eval_BEGINLOOP_invariant c s s' :
   eval_BEGINLOOP c s = ok s' ->
   s ≡ s'.
 Proof.
-rewrite /eval_BEGINLOOP; t_xrbindP => _ _ _ <- /=.
-by symmetry; apply: mem_write_loops_invariant.
+  rewrite /eval_BEGINLOOP; t_xrbindP => _ _ _ <- /=.
+  by symmetry; apply: mem_write_loops_invariant.
 Qed.
 
 Lemma eval_ENDLOOP_invariant c lbl s s' :
   eval_ENDLOOP c lbl s = ok s' ->
   s ≡ s'.
 Proof.
-rewrite /eval_ENDLOOP; t_xrbindP => _ _ /= -[k ks] _ /=.
-set m := if loop_cond_commit c is Some r then _ else _.
-have hm : m ≡ s.
-+ by rewrite /m; case: loop_cond_commit => [r|] //.
-t_xrbindP => b _; case: b => [|] /=.
-+ t_xrbindP => ip _ <- /=.
+  rewrite /eval_ENDLOOP; t_xrbindP => _ _ /= -[k ks] _ /=.
+  set m := if loop_cond_commit c is Some r then _ else _.
+  have hm : m ≡ s.
+  + by rewrite /m; case: loop_cond_commit => [r|] //.
+  t_xrbindP => b _; case: b => [|] /=.
+  + t_xrbindP => ip _ <- /=.
+    transitivity m; symmetry; first exact: hm.
+    exact: mem_write_loops_invariant.
+  move=> /ok_inj <- /=.
   transitivity m; symmetry; first exact: hm.
   exact: mem_write_loops_invariant.
-move=> /ok_inj <- /=.
-transitivity m; symmetry; first exact: hm.
-exact: mem_write_loops_invariant.
 Qed.
 
 Lemma eval_instr_invariant (i: asm_i_r) (s s': asm_state) :

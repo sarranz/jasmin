@@ -153,12 +153,121 @@ Proof using eq_globs.
   + by move=> >; apply wequiv_syscall_rel_eq with checker_st_eq tt.
   + by move=> a ii; apply wequiv_assert_rel_eq with checker_a_st_eq.
   + by move=> > hc1 hc2 ii; apply wequiv_if_rel_eq with checker_st_eq tt tt tt.
-  + by move=> > hc ii; apply wequiv_for_rel_eq with checker_st_eq tt tt.
+  + move=> fi c hc ii; case: fi => [i dir lo hi | e].
+    * by apply wequiv_for_rel_eq with checker_st_eq tt tt.
+    by apply wequiv_for_repeat_rel_eq with checker_st_eq tt.
   + by move=> > hc hc' ii; apply wequiv_while_rel_eq with checker_st_eq tt.
   by move=> ????; apply wequiv_call_rel_eq with checker_st_eq tt => //; apply hinit.
 Qed.
 
 End FUN.
+
+Section ITERATION.
+
+Context {wdb : enforce_defined_variables}.
+
+Lemma init_iteration_estateP s oi z s' :
+  init_iteration oi z s = ok s' ->
+  exists2 vm, s' = with_vm s vm & evm s =[\ sv_of_ovar_i oi] vm.
+Proof.
+  rewrite (surj_estate s').
+  case: oi => [i|]; last by move=> [->]; eexists.
+  move=> h.
+  rewrite -(write_var_scsP h) -(write_var_memP h).
+  eexists; first reflexivity.
+  exact: (vrvP_var h).
+Qed.
+
+Section REL.
+
+Context (rel : option var_i -> relation Vm.t).
+
+Let preserves_vm :=
+  forall s s' vm x z,
+    rel None (evm s) vm ->
+    write_var x (Vint z) s = ok s' ->
+    exists2 vm',
+      write_var x (Vint z) (with_vm s vm) = ok (with_vm s' vm')
+      & rel (Some x) (evm s') vm'.
+
+Lemma init_iteration_preserves_vm s s' vm oi z :
+  preserves_vm ->
+  rel None (evm s) vm ->
+  init_iteration oi z s = ok s' ->
+  exists2 vm',
+    init_iteration oi z (with_vm s vm) = ok (with_vm s' vm')
+    & rel oi (evm s') vm'.
+Proof.
+  case: oi => [i|] /=; first by move=> /[apply] /[apply] -[? -> ?]; eexists.
+  by move=> hrel hvm [?]; subst s'; eexists.
+Qed.
+
+End REL.
+
+Lemma init_iteration_eq_on s s' oi z xs vm :
+  evm s =[ xs ] vm ->
+  init_iteration oi z s = ok s' ->
+  exists2 vm',
+    init_iteration oi z (with_vm s vm) = ok (with_vm s' vm')
+    & evm s' =[ Sv.union (sv_of_ovar_i oi) xs ] vm'.
+Proof.
+  set rel := fun oi vm vm' => vm =[ Sv.union (sv_of_ovar_i oi) xs ] vm'.
+  apply: (init_iteration_preserves_vm (rel := rel) _).
+  move=> ????? /(write_var_eq_on _) /[apply] -[? -> ?].
+  eexists; first reflexivity.
+  by rewrite /rel /= -SvP.MP.add_union_singleton.
+Qed.
+
+Lemma sem_fi_uincl gd s vm rn fi :
+  evm s <=1 vm ->
+  sem_fi gd s fi = ok rn ->
+  sem_fi gd (with_vm s vm) fi = ok rn.
+Proof.
+  move=> hvm; case: fi => [i d elo ehi | e] /=.
+  all: rewrite /sem_fi /sem_pexpr_int /=.
+  - t_xrbindP => zlo vlo hvlo hzlo zhi vhi hvhi hzhi <-.
+    rewrite (to_intI hzlo) in hvlo; rewrite (to_intI hzhi) in hvhi.
+    have [v2 hvlo' hulo] := sem_pexpr_uincl hvm hvlo.
+    have [v3 hvhi' huhi] := sem_pexpr_uincl hvm hvhi.
+    rewrite (value_uinclE hulo) in hvlo'.
+    rewrite (value_uinclE huhi) in hvhi'.
+    by rewrite hvlo' /= hvhi' /=.
+  t_xrbindP => z v hv hz hlt <-.
+  rewrite (to_intI hz) in hv.
+  have [v2 hv' hu] := sem_pexpr_uincl hvm hv.
+  rewrite (value_uinclE hu) in hv'.
+  by rewrite hv' /= hlt /=.
+Qed.
+
+Lemma init_iteration_uincl s1 s2 vm1 oi z :
+  evm s1 <=1 vm1 ->
+  init_iteration oi z s1 = ok s2 ->
+  exists2 vm2,
+    init_iteration oi z (with_vm s1 vm1) = ok (with_vm s2 vm2)
+    & evm s2 <=1 vm2.
+Proof.
+  set rel := fun (_ : option var_i) vm vm' => vm <=1 vm'.
+  apply: (init_iteration_preserves_vm (rel := rel)).
+  move=> ????? /write_var_uincl /(_ (value_uincl_refl _)) /[apply] -[? -> ?].
+  by eexists.
+Qed.
+
+Lemma init_iteration_ext_eq s s' vm1 oi z :
+  (evm s =1 vm1)%vm ->
+  init_iteration oi z s = ok s' ->
+  exists2 vm2, (evm s' =1 vm2)%vm &
+    init_iteration oi z (with_vm s vm1) = ok (with_vm s' vm2).
+Proof using spp.
+  case: oi => [i|] /= heq.
+  - move=> hw.
+    have [vm2 heq2 hw2] :=
+      [elaborate
+         write_lval_ext_eq (x := Lvar i) (v := Vint z) (gd := [::]) heq hw].
+    by exists vm2.
+  by move=> [<-]; exists vm1.
+Qed.
+
+End ITERATION.
 
 Section ESEM.
 
@@ -202,17 +311,18 @@ Proof using eq_globs.
     move=> b v he hb hc heq.
     rewrite -(sem_pexpr_ext_eq (p_globs p) _ heq) he /= hb /= => {hb}.
     by case: b hc heq; [apply hc1 | apply hc2].
-  move=>  i d lo hi c hc ii s1 s2 vm1 /=; rewrite /sem_bound -eq_globs; t_xrbindP.
-  move=> ??? hlo htol ?? hhi htoh <- hf heq.
-  rewrite -!(sem_pexpr_ext_eq (p_globs p) _ heq) hlo hhi /= htol htoh /=.
-  clear hlo hhi.
-  elim: wrange s1 vm1 hf heq => [ | j js hrec] s1 vm1 /=.
+  move=> fi c hc ii s1 s2 vm1 /=; t_xrbindP => rn hfi hf heq.
+  have hvm : evm s1 <=1 vm1 by move=> x; rewrite heq.
+  have hfi' : sem_fi (wdb := true) (p_globs p') (with_vm s1 vm1) fi = ok rn.
+  + by rewrite -eq_globs; exact: sem_fi_uincl hvm hfi.
+  rewrite /= hfi' /= {hvm hfi hfi'}.
+  elim: rn s1 vm1 hf heq => [ | j js hrec] s1 vm1 /=.
   + by move=> [<-] ?; eexists; eauto.
-  t_xrbindP.
-  move=> s11 s12 hw hsc hf heq.
-  have [vm2 /= heq1 -> /=] := [elaborate write_lval_ext_eq (x:=Lvar i) (v:=Vint j) (gd:=[::]) heq hw].
-  have [vm3 ] := hc _ _ _ hsc heq1.
-  by rewrite /esem => -> /=; apply: hrec.
+  t_xrbindP => s11 s12 hinit hsc hf heq.
+  have [vm2 heq2 hinit'] := init_iteration_ext_eq heq hinit.
+  have [vm3 hsc' heq3] := hc _ _ _ hsc heq2.
+  rewrite /esem in hsc'.
+  by rewrite hinit' /= hsc' /=; apply: hrec hf heq3.
 Qed.
 
 End ESEM.
@@ -459,10 +569,14 @@ Proof using eq_globs.
     + by split => //; rewrite /read_es /= read_eE; SvD.fsetdec.
     + by apply hc1; SvD.fsetdec.
     by apply hc2; SvD.fsetdec.
-  + move=> i d lo hi c hc ii X; rewrite read_i_for => hsub.
-    apply wequiv_for_rel_eq with checker_st_eq_on X X => //.
-    + by split => //; rewrite /read_es /= !read_eE; SvD.fsetdec.
-    + by split => //; rewrite /read_rvs /=; SvD.fsetdec.
+  + move=> fi c hc ii X; rewrite read_i_for => hsub.
+    case: fi hsub => [i d lo hi | e] /= hsub; rewrite !read_eE in hsub.
+    * apply wequiv_for_rel_eq with checker_st_eq_on X X => //.
+      + by split => //; rewrite /read_es /= !read_eE; SvD.fsetdec.
+      + by split => //; rewrite /read_rvs /=; SvD.fsetdec.
+      apply hc; SvD.fsetdec.
+    apply wequiv_for_repeat_rel_eq with checker_st_eq_on X => //.
+    + by split => //; rewrite /read_es /= read_eE; SvD.fsetdec.
     apply hc; SvD.fsetdec.
   + move=> a c e ii' c' hc hc' ii X. rewrite read_i_while => hsub.
     apply wequiv_while_rel_eq with checker_st_eq_on X => //.
@@ -619,7 +733,9 @@ Proof using eq_globs.
   + by move=> xs sc es ii; apply wequiv_syscall_rel_uincl with checker_st_uincl tt.
   + by move=> a ii; apply wequiv_noassert.
   + by move=> e c1 c2 hc1 hc2 ii; apply wequiv_if_rel_uincl with checker_st_uincl tt tt tt.
-  + by move=> > hc ii; apply wequiv_for_rel_uincl with checker_st_uincl tt tt.
+  + move=> fi c hc ii; case: fi => [i dir lo hi | e].
+    * by apply wequiv_for_rel_uincl with checker_st_uincl tt tt.
+    by apply wequiv_for_repeat_rel_uincl with checker_st_uincl tt.
   + by move=> > ?? ii; apply wequiv_while_rel_uincl with checker_st_uincl tt.
   by move=> xs fn es ii; apply wequiv_call_rel_uincl with checker_st_uincl tt.
 Qed.
@@ -799,11 +915,15 @@ Proof using eq_globs.
   + move=> e c1 c2 hc1 hc2 [] //= e' c1' c2' /andP[] /andP[] heq /hc1{}hc1 /hc2{}hc2 ??.
     apply wequiv_if_rel_uincl with checker_eq_cmd tt tt tt => //.
     by rewrite /= /check_es_eq_cmd /= andbT.
-  + move=> [??] dir lo hi c hc [] //= [??] [[dir' lo'] hi'] c'
-      /andP[] /andP[] /andP[] /andP[] /eqP -> /eqP -> heq1 heq2 /hc{}hc ??.
-    apply wequiv_for_rel_uincl with checker_eq_cmd tt tt => //.
-    + by rewrite /= /check_es_eq_cmd /= heq1 heq2.
-    by rewrite /= /check_lvals_eq_cmd /= eqxx.
+  + move=> fi c hc [] //= fi' c' /andP[] hfi_eq /hc{}hc ??.
+    case: fi fi' hfi_eq => [i dir lo hi|e] [i' dir' lo' hi'|e'] //=.
+    * move=> /andP[/eqP heqi /andP[/eqP -> /andP[heq1 heq2]]].
+      apply wequiv_for_rel_uincl with checker_eq_cmd tt tt => //.
+      + by rewrite /= /check_es_eq_cmd /= heq1 heq2.
+      by rewrite /= /check_lvals_eq_cmd /= heqi eqxx.
+    move=> heqe.
+    apply wequiv_for_repeat_rel_uincl with checker_eq_cmd tt => //.
+    by rewrite /= /check_es_eq_cmd /= heqe.
   + move=> a c1 e info c2 hc1 hc2 [] //= a' c1' e' info' c2'
       /andP[] /andP[] /andP[] /eqP -> /hc1{}hc1 heq /hc2{}hc2 ??.
     apply wequiv_while_rel_uincl with checker_eq_cmd tt => //.
