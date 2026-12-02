@@ -150,6 +150,8 @@ Definition stack_zeroization_cmd
     Error err_sct
   | SZSunrolled =>
     ok (stack_zero_unrolled rsp ws_align ws stk_max, stack_zero_unrolled_vars)
+  | SZShwloop =>
+    Error (err "Strategy ""hwloop"" is not supported in ARMv7"%string)
   end.
 
 End STACK_ZEROIZATION.

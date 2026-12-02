@@ -27,6 +27,38 @@ Definition map_lfundef (f : lcmd -> lcmd) (lfd : lfundef) : lfundef :=
     lfd_max_loop_depth := lfd_max_loop_depth lfd;
   |}.
 
+(* Raise the loop depth of a function to at least [d]. *)
+Definition lfd_raise_loop_depth (d : Z) (lfd : lfundef) : lfundef :=
+  {|
+    lfd_info := lfd_info lfd;
+    lfd_align := lfd_align lfd;
+    lfd_tyin := lfd_tyin lfd;
+    lfd_arg := lfd_arg lfd;
+    lfd_body := lfd_body lfd;
+    lfd_tyout := lfd_tyout lfd;
+    lfd_res := lfd_res lfd;
+    lfd_export := lfd_export lfd;
+    lfd_callee_saved := lfd_callee_saved lfd;
+    lfd_stk_max := lfd_stk_max lfd;
+    lfd_frame_size := lfd_frame_size lfd;
+    lfd_align_args := lfd_align_args lfd;
+    lfd_max_loop_depth := Z.max (lfd_max_loop_depth lfd) d;
+  |}.
+
+(* The nesting of the hardware loops of a command: [Lloop_begin] opens a level
+   and [Lloop_end] closes it. The state is the current level and the maximum
+   level reached so far. *)
+Definition lcmd_loop_depth_step (st : Z * Z) (i : linstr) : Z * Z :=
+  let: (cur, max) := st in
+  match li_i i with
+  | Lloop_begin _ => (Z.succ cur, Z.max max (Z.succ cur))
+  | Lloop_end _ _ _ => (Z.pred cur, max)
+  | _ => st
+  end.
+
+Definition lcmd_loop_depth (c : lcmd) : Z :=
+  (foldl lcmd_loop_depth_step (0%Z, 0%Z) c).2.
+
 Fixpoint max_map
   {A B : Type} `{Cmp B} (f : A -> option B) xs acc : option B :=
   match xs with

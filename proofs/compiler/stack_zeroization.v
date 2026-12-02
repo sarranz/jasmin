@@ -116,7 +116,9 @@ Definition stack_zeroization_lfd_body (rspn:Ident.ident) lfd szs ws : cexec lfun
                [:: pp_s "The zeroization code modified registers that should be";
                    pp_s "unchanged per the calling conventions"]))
   in
-  ok (map_lfundef (fun c => c ++ cmd) lfd).
+  (* the command may contain hardware loops *)
+  let lfd' := map_lfundef (fun c => c ++ cmd) lfd in
+  ok (lfd_raise_loop_depth (lcmd_loop_depth cmd) lfd').
 
 Definition stack_zeroization_lfd rsp fn (lfd : lfundef) : cexec lfundef :=
   if szs_of_fn fn is Some (szs, ws)

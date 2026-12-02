@@ -1,0 +1,9 @@
+export fn main(reg u32 x) -> reg u32 {
+  stack u32[4] a;
+  reg u32 y;
+  a[0] = x;
+  a[1] = x;
+  y = a[0];
+  y += a[1];
+  return y;
+}

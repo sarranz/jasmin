@@ -38,6 +38,11 @@
     success/x86-64/rep_stos.jazz))
 
 (cram
+  (applies_to stack-zero-hwloop)
+  (deps
+    success/x86-64/stack_zero_hwloop.jazz))
+
+(cram
   (applies_to repeat-frontend)
   (deps
     success/frontend/riscv/repeat.jazz

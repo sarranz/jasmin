@@ -548,13 +548,22 @@ Definition compiler_back_end_to_asm (entries: seq funname) (p: sprog) :=
   Let lp := compiler_back_end entries p in
   assemble_prog agparams lp.
 
+(* The depth of the hardware loops that a stack zeroization strategy adds. *)
+Definition stack_zero_loop_depth (szs : stack_zero_strategy) : Z :=
+  if szs is SZShwloop then 1%Z else 0%Z.
+
 (* The loop depth recorded in the assembly is bounded by the one of the source
-   program. *)
+   program, plus the hardware loops of the stack zeroization, if any. *)
 Definition check_loop_depth_fd
   (p : uprog) (f : funname * asm_fundef) : cexec unit :=
   let: (fn, xfd) := f in
+  let extra :=
+    odflt 0%Z
+      (omap (fun '(szs, _) => stack_zero_loop_depth szs)
+        (cparams.(stack_zero_info) fn))
+  in
   assert
-    (asm_fd_max_loop_depth xfd <=? loop_depth (p_funcs p) fn)%Z
+    (asm_fd_max_loop_depth xfd <=? loop_depth (p_funcs p) fn + extra)%Z
     (pp_at_fn fn
       (loop_error "loop depth is larger than the one of the source")).
 
