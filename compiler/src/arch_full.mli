@@ -37,6 +37,10 @@ module type Core_arch = sig
 
   val callstyle : reg callstyle
 
+  (* Register that the end of each iteration of a [repeat] loop overwrites
+     with the remaining count, if any; see arch_full.ml. *)
+  val loop_count_reg : reg option
+
   (* Registers that a linker-inserted veneer (a long-branch thunk) may
      destroy on its way to the callee. A veneer is only needed when a call
      and its target may end up far apart, which under -function-sections is
@@ -98,6 +102,9 @@ module type Arch = sig
   val veneer_kill : Sv.t
 
   val callstyle : var callstyle
+
+  (* [loop_count_reg], as a variable. *)
+  val loop_count_var : var option
 
   val arch_info : extended_op arch_info
 

@@ -277,6 +277,10 @@ module Sv = Set.Make  (V)
 module Mv = Map.Make  (V)
 module Hv = Hash.Make (V)
 
+let sv_of_option = function
+  | Some x -> Sv.singleton x
+  | None -> Sv.empty
+
 let var_of_ident (x: CoreIdent.var) : var = x
 let ident_of_var (x:var) : CoreIdent.var = x
 

@@ -190,7 +190,9 @@ struct
             loop body_out'
       in
       let body, in_annotation = loop out_annotation in
-      (Cfor (FIrepeat count, body), L.account count in_annotation Empty)
+      (* [Empty] would make [account] ignore the count. *)
+      let in_annotation = L.account count in_annotation in_annotation in
+      (Cfor (FIrepeat count, body), in_annotation)
 
   (**
     Analysis of while loop

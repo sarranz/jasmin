@@ -39,6 +39,16 @@ module type AsmTarget = sig
     (* Pretty print of instruction*)
     val pp_instr_r : CoreIdent.Name.t -> (reg, regx, xreg, rflag, cond, asm_op) Arch_decl.asm_i_r -> PrintASM.asm_element list
 
+    (* Pretty print of a prefix of the given instructions as a whole, for
+       targets that have a single instruction for it (e.g. a loop around a
+       string instruction). It returns the printed elements and the remaining
+       instructions, or [None] if the instructions are printed one by one. *)
+    val pp_window :
+      CoreIdent.Name.t ->
+      (reg, regx, xreg, rflag, cond, asm_op) Arch_decl.asm_i list ->
+      (PrintASM.asm_element list *
+       (reg, regx, xreg, rflag, cond, asm_op) Arch_decl.asm_i list) option
+
 end
 
 

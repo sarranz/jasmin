@@ -232,6 +232,8 @@ module Sv : Set.S  with type elt = var
 module Mv : Map.S  with type key = var
 module Hv : Hash.S with type key = var
 
+val sv_of_option : var option -> Sv.t
+
 val is_regx : var -> bool
 
 (* -------------------------------------------------------------------- *)

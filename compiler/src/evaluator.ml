@@ -24,6 +24,7 @@ let pp_error fmt err =
   | ErrArith -> "arithmetic error"
   | ErrSemUndef -> "undefined semantics"
   | ErrAssert _ -> "assertion violation"
+  | ErrLoop -> "loop stack error"
 
 let exn_exec (ii:instr_info) (r: 't exec) =
   match r with

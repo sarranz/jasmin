@@ -83,6 +83,7 @@ The program after register allocation.
      return_addr = _ */
   export
   fn f (reg u64 RDI.55, reg u64 RSI.56) -> (reg u64) {
+    reg u64 RCX.61;
     reg u64 RAX.62;
     reg bool OF.87;
     reg bool SF.88;
@@ -91,7 +92,7 @@ The program after register allocation.
     reg bool CF.91;
     
     RAX.62 = #MOV_64(RDI.55);
-    RSI.56 = #MOV_64(RSI.56);
+    RCX.61 = #MOV_64(RSI.56);
     repeat 4 {
       RAX.62 = body(RAX.62);
     }
@@ -101,8 +102,8 @@ The program after register allocation.
     repeat 7 {
       OF.87, CF.91, SF.88, PF.90, ZF.89, RAX.62 = #ADD_64(RAX.62, (64u) 3);
     }
-    repeat (uint /* of u64 */) RSI.56 {
-      OF.87, CF.91, SF.88, PF.90, ZF.89, RAX.62 = #ADD_64(RAX.62, RSI.56);
+    repeat (uint /* of u64 */) RCX.61 {
+      OF.87, CF.91, SF.88, PF.90, ZF.89, RAX.62 = #ADD_64(RAX.62, RCX.61);
     }
     repeat 2 {
       

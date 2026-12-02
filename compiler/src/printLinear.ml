@@ -45,6 +45,13 @@ let pp_instr pd msfsize asmOp fmt i =
   | Ligoto e -> F.fprintf fmt "IGoto %a" pp_rexpr e
   | LstoreLabel (x, lbl) -> F.fprintf fmt "%a = Label %a" pp_var x pp_label lbl
   | Lcond (e, lbl) -> F.fprintf fmt "If %a goto %a" pp_fexpr e pp_label lbl
+  | Lloop_begin e -> F.fprintf fmt "Loop begin %a" pp_fexpr e
+  | Lloop_end (w, (x, e), lbl) ->
+    F.fprintf fmt "Loop end %s%a, if %a goto %a"
+      (if w then "commit " else "")
+      pp_var_i x
+      pp_fexpr e
+      pp_label lbl
 
 let pp_param fmt x =
   let y = Conv.var_of_cvar x.E.v_var in

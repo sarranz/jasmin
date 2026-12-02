@@ -410,11 +410,34 @@ and type asm_op = X86_instr_decl.x86_op
       declassify_val pp_asm_arg_ty lty a
     | Declassify_mem (len, a) ->
       declassify_mem x86_decl len a
+    | BEGINLOOP _
+    | ENDLOOP _ -> assert false
     | AsmOp(op, args) ->
       let id = instr_desc X86_decl.x86_decl X86_instr_decl.x86_op_decl (None, op) in
       let pp = id.id_pp_asm args in
       let name = pp_name_ext pp in
       [Instr(name, (pp_asm_args (pp_full_args pp)))]
+
+  (* The only loop of the architecture is the repetition of a string
+     instruction by RCX, which is printed as a single [rep] instruction. *)
+  let pp_window _name instrs =
+    match instrs with
+    | { asmi_i = BEGINLOOP count; asmi_ii = ii; _ } :: instrs' ->
+      begin match count, instrs' with
+      | LCReg RCX,
+        { asmi_i = LABEL (Label.InternalLabel, _); _ } ::
+        { asmi_i = AsmOp ((X86_instr_decl.STOS _ as op), args); _ } ::
+        { asmi_i = ENDLOOP _; _ } :: rest ->
+        let id =
+          instr_desc X86_decl.x86_decl X86_instr_decl.x86_op_decl (None, op)
+        in
+        let pp = id.id_pp_asm args in
+        Some ([Instr (Format.asprintf "rep %s" (pp_name_ext pp), [])], rest)
+      | _ ->
+        hierror ~loc:(Lmore (fst ii)) ~kind:"assembly printing"
+          "repeat loop body must be a single string instruction"
+      end
+    | _ -> None
 
   let function_directives = []
 
