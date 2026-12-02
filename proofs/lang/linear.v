@@ -23,6 +23,14 @@ Variant linstr_r :=
   | Ligoto : rexpr -> linstr_r (* Absolute indirect jump *)
   | LstoreLabel : var -> label -> linstr_r
   | Lcond  : fexpr -> label -> linstr_r
+  | Lloop_begin : fexpr -> linstr_r
+     (* Lloop_begin e: pushes the count e (a word of pointer size) on the loop
+        stack; it is always followed by the label that Lloop_end jumps to *)
+  | Lloop_end : bool -> var_i * fexpr -> label -> linstr_r
+     (* Lloop_end w (i, e) lbl: pops the count k and sets i to k - 1 (the
+        binding is committed if w); if e holds, the new count is pushed back
+        and the execution continues at lbl, otherwise it continues after the
+        instruction *)
 .
 
 Record linstr : Type := MkLI { li_ii : instr_info; li_i : linstr_r }.
@@ -53,6 +61,8 @@ Record lfundef := LFundef {
  lfd_stk_max : Z; (* max amount of stack memory used by this function (and all functions called by this one *)
  lfd_frame_size : Z; (* needed for stack zeroization *)
  lfd_align_args : seq wsize;
+ lfd_max_loop_depth : Z; (* max nesting of hardware loops in this function and
+                            the functions it calls *)
 }.
 
 (* takes into account the padding due to the alignment of the stack of export functions *)

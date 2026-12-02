@@ -405,6 +405,9 @@ Instance armv8a_decl : arch_decl register register_ext xregister rflag condt :=
   ; camem_cond_eqC := eqTC_armv8a_camem_cond
   ; camem_cond_pp := armv8a_camem_cond_pp
   ; check_CAmem := armv8a_check_CAmem
+  ; ad_loop_depth := None
+  ; loop_cond_t := empty
+  ; ad_loop_commits := false
   }.
 
 (* -------------------------------------------------------------------- *)

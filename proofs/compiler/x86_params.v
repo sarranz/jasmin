@@ -114,6 +114,13 @@ Definition x86_lstore (ws: wsize) (xd : var_i) (ofs : Z) (xs :  var_i) :=
 Definition x86_lload (ws: wsize) (xd xs: var_i) (ofs : Z) :=
   x86_lassign (LLvar xd) ws (Load Aligned ws (faddv Uptr xs (fconst Uptr ofs))).
 
+(* A [repeat] loop is a [rep]-prefixed string instruction: its count lives in
+   RCX, which receives the decremented count at the end of each round, and it
+   loops while RCX is not zero. *)
+Definition x86_loop_end (ox : option var_i) : option (bool * var_i * fexpr) :=
+  let%opt x := ox in
+  Some (true, x, fnonzero Uptr x).
+
 Definition x86_tmp := vname (v_var vtmpi).
 
 Definition x86_liparams : linearization_params :=
@@ -131,6 +138,7 @@ Definition x86_liparams : linearization_params :=
     lip_lload := x86_lload;
     lip_lstores := lstores_dfl x86_lstore;
     lip_lloads := lloads_dfl x86_lload;
+    lip_loop_end := x86_loop_end;
   |}.
 
 End LINEARIZATION.
@@ -272,9 +280,27 @@ Fixpoint assemble_cond_r ii (e : fexpr) : cexec condt :=
 Definition assemble_cond ii (e: fexpr) : cexec condt :=
   assemble_cond_r ii e.
 
+(* The count of a loop is in RCX. *)
+Definition x86_loop_begin_ok (a : loop_count) : bool :=
+  if a is LCReg r then r == RCX else false.
+
+(* The end of the loop must be the one that [x86_loop_end] produces, on RCX. *)
+Definition x86_assemble_loop_end
+  ii (w : bool) (i : var_i) (e : fexpr) : cexec x86_loop_cond :=
+  Let _ :=
+    assert
+      [&& w
+        , to_reg i == Some RCX :> option ceqT_eqType
+        & fexpr_beq e (fnonzero Uptr i)]
+      (asm_gen.E.error ii (compiler_util.pp_s "invalid end of a repeat loop"))
+  in
+  ok LoopCond_RCX_nz.
+
 Definition x86_agparams : asm_gen_params :=
   {|
     agp_assemble_cond := assemble_cond;
+    agp_loop_begin_ok := x86_loop_begin_ok;
+    agp_assemble_loop_end := x86_assemble_loop_end;
   |}.
 
 (* ------------------------------------------------------------------------ *)

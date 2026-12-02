@@ -149,6 +149,7 @@ Definition riscv_liparams : linearization_params :=
     lip_lload := riscv_lload;
     lip_lstores := lstores_imm_dfl riscv_tmp2 riscv_lstore RISCVFopn.smart_addi (fun _ => is_arith_small);
     lip_lloads  := lloads_imm_dfl riscv_tmp2 riscv_lload  RISCVFopn.smart_addi (fun _ => is_arith_small);
+    lip_loop_end := fun _ => None;
   |}.
 
 End LINEARIZATION.
@@ -233,6 +234,13 @@ Fixpoint assemble_cond ii (e : fexpr) : cexec condt :=
 Definition riscv_agparams : asm_gen_params :=
   {|
     agp_assemble_cond := assemble_cond;
+    agp_loop_begin_ok := fun _ => false;
+    agp_assemble_loop_end :=
+      fun ii _ _ _ =>
+        Error
+          (asm_gen.E.error ii
+            (compiler_util.pp_s
+              "hardware loops are not supported on this architecture"));
   |}.
 
 (* ------------------------------------------------------------------------ *)

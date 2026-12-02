@@ -311,6 +311,9 @@ Instance arm_decl : arch_decl register register_ext xregister rflag condt :=
   ; camem_cond_eqC := eqTC_arm_camem_cond
   ; camem_cond_pp := arm_camem_cond_pp
   ; check_CAmem := arm_check_CAmem
+  ; ad_loop_depth := None
+  ; loop_cond_t := empty
+  ; ad_loop_commits := false
   }.
 
 Definition arm_linux_call_conv : calling_convention :=

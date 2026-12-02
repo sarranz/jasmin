@@ -14,11 +14,22 @@ Class one_varmap_info := {
   callee_saved : Sv.t;
   syscall_preserved : Sv.t;
   vflags       : Sv.t;
-  vflagsP      : forall x, Sv.In x vflags -> vtype x = abool
+  vflagsP      : forall x, Sv.In x vflags -> vtype x = abool;
+  (* Whether the end of each round of a [repeat] loop writes the loop count
+     back to the variable it was read from. *)
+  loop_commits : bool
 }.
 
 Definition syscall_kill {ovm_i : one_varmap_info} :=
   Sv.diff all_vars syscall_preserved.
+
+(* Variables that the rounds of a [repeat] loop with count [e] leave undefined:
+   the variable holding the count, when the architecture commits the count. *)
+Definition loop_kill {ovm_i : one_varmap_info} (e : pexpr) : Sv.t :=
+  if loop_commits then read_e e else Sv.empty.
+
+Definition loop_kill_fi {ovm_i : one_varmap_info} (fi : for_iteration) : Sv.t :=
+  if fi is FIrepeat e then loop_kill e else Sv.empty.
 
 (* Registers that a linker-inserted veneer (a long-branch thunk) may destroy
    between a call and its callee.  A veneer is synthesised when the caller and
@@ -43,6 +54,14 @@ Class veneer_info := { call_kill : Sv.t }.
    concrete one ([asm_gen.veneer_i]) and unfolding it would leave the goals of
    the proofs with two syntactically different forms of the same set. *)
 Arguments call_kill : simpl never.
+
+(* Bound of the stack of loop counters of the hardware loops of the linear
+   language, i.e. the number of loops that can be nested; [None] if there is no
+   hardware loop. On an architecture it is [arch_decl.ad_loop_depth]
+   ([asm_gen.hwloop_i]). It is a class, like [veneer_info], so that
+   the linear semantics, which does not know the architecture, threads it
+   implicitly. *)
+Class hw_loop_info := { hwloop_size : option nat }.
 
 Section Section.
 

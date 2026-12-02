@@ -27,6 +27,7 @@ Require Import
   inline
   insert_renaming
   linearization
+  loop_depth
   lowering
   load_constants_in_cond
   makeReferenceArguments
@@ -476,8 +477,43 @@ Definition check_export entries (p: sprog) : cexec unit :=
           else Error (pp_at_fn fn (merge_varmaps.E.gen_error true None (pp_s "unknown export function")))
        ) entries.
 
+Definition loop_error (msg : string) : pp_error_loc :=
+  {|
+    pel_msg := pp_s msg;
+    pel_fn := None;
+    pel_fi := None;
+    pel_ii := None;
+    pel_vi := None;
+    pel_pass := Some "loop depth"%string;
+    pel_internal := false;
+  |}.
+
+(* The loops of a program must fit in the stack of loops of the architecture:
+   if there is no hardware loop, no function has a loop, otherwise an export
+   function (the callees are accounted for in the loop depth of the callers)
+   does not nest more loops than the architecture supports. *)
+Definition check_loop_usage_fd (f : funname * sfundef) : cexec unit :=
+  let: (fn, fd) := f in
+  let depth := sf_max_loop_depth (f_extra fd) in
+  match ad_loop_depth with
+  | None =>
+    assert (depth <=? 0)%Z
+      (pp_at_fn fn
+        (loop_error "repeat loops are not supported on this architecture"))
+  | Some n =>
+    assert
+      (~~ is_RAnone (sf_return_address (f_extra fd))
+       || (depth <=? Z.of_nat n)%Z)
+      (pp_at_fn fn
+        (loop_error "too many nested repeat loops for this architecture"))
+  end.
+
+Definition check_loop_usage (p : sprog) : cexec unit :=
+  allM check_loop_usage_fd (p_funcs p).
+
 Definition compiler_back_end entries (pd: sprog) :=
   Let _ := check_export entries pd in
+  Let _ := check_loop_usage pd in
   (* linearisation                     *)
   Let _ := merge_varmaps.check pd var_tmps in
   Let pl := linear_prog liparams pd in
@@ -512,7 +548,22 @@ Definition compiler_back_end_to_asm (entries: seq funname) (p: sprog) :=
   Let lp := compiler_back_end entries p in
   assemble_prog agparams lp.
 
+(* The loop depth recorded in the assembly is bounded by the one of the source
+   program. *)
+Definition check_loop_depth_fd
+  (p : uprog) (f : funname * asm_fundef) : cexec unit :=
+  let: (fn, xfd) := f in
+  assert
+    (asm_fd_max_loop_depth xfd <=? loop_depth (p_funcs p) fn)%Z
+    (pp_at_fn fn
+      (loop_error "loop depth is larger than the one of the source")).
+
+Definition check_loop_depth (p : uprog) (xp : asm_prog) : cexec unit :=
+  allM (check_loop_depth_fd p) (asm_funcs xp).
+
 Definition compile_prog_to_asm entries (p: uprog): cexec asm_prog :=
-  compiler_front_end entries p >>= compiler_back_end_to_asm entries.
+  Let xp := compiler_front_end entries p >>= compiler_back_end_to_asm entries in
+  Let _ := check_loop_depth p xp in
+  ok xp.
 
 End COMPILER.
