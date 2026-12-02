@@ -888,8 +888,23 @@ let allocate_forced_registers return_addresses nv (vars: int Hv.t) tr (cnf: conf
   let alloc_ret get  = alloc_ret_gen get Arch.ret_vars [] Arch.xmm_ret_vars [] in
   let rec alloc_instr_r loc c =
     function
-    | Cfor (_, s)
-      -> alloc_stmt s c
+    | Cfor (fi, s) ->
+      (* The count of a [repeat] loop is held in the register that the end of
+         each iteration overwrites. *)
+      begin match fi, Arch.loop_count_var with
+      | FIrepeat e, Some r ->
+        begin match Sv.elements (vars_e e) with
+        | [] -> ()
+        | [ x ] when Hv.mem vars x
+                     && kind_of_type Arch.reg_size x.v_kind x.v_ty = Word ->
+          allocate_one nv vars loc c x (Hv.find vars x) r a
+        | _ ->
+          hierror_reg ~loc:(Lmore loc)
+            "the count of a repeat loop must be a single register variable"
+        end
+      | _, _ -> ()
+      end;
+      alloc_stmt s c
     | Copn (lvs, _, op, es) -> forced_registers loc nv vars tr c lvs op es a
     | Csyscall(lvs, _, es) ->
        let get_a = function Pvar { gv ; gs = Slocal } -> L.unloc gv | _ -> assert false in
@@ -1309,6 +1324,15 @@ let pp_liveness vars liveness_per_callsite liveness_table a =
     let extern = !m_word, !m_extra, !m_vector, !m_flag in
     pp_recap Format.std_formatter fn intern extern)
 
+let rec has_repeat_i i =
+  match i.i_desc with
+  | Cfor (FIrepeat _, _) -> true
+  | Cassgn _ | Copn _ | Csyscall _ | Ccall _ | Cassert _ -> false
+  | Cif (_, c1, c2) | Cwhile (_, c1, _, _, c2) -> has_repeat c1 || has_repeat c2
+  | Cfor (FIrange _, c) -> has_repeat c
+
+and has_repeat c = List.exists has_repeat_i c
+
 let global_allocation return_addresses (funcs: ('info, 'asm) func list) :
   (unit, 'asm) func list * (funname -> Sv.t) * (var -> var) * (funname -> Sv.t) =
   (* Preprocessing of functions:
@@ -1359,6 +1383,13 @@ let global_allocation return_addresses (funcs: ('info, 'asm) func list) :
         cg Sv.empty in
     let killed_by_syscalls = if has_syscall f.f_body then Arch.syscall_kill else Sv.empty in
     let written = Sv.union (Sv.union written killed_by_calls) killed_by_syscalls in
+
+    (* The end of each iteration of a [repeat] loop overwrites the count
+       register, if the architecture has one. *)
+    let killed_by_loops =
+      if has_repeat f.f_body then sv_of_option Arch.loop_count_var else Sv.empty
+    in
+    let written = Sv.union killed_by_loops written in
 
     (* Under -function-sections a subroutine and its callers may be placed in
        different sections, so the linker is free to route the call through a

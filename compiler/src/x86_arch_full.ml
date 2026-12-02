@@ -38,6 +38,9 @@ module X86_core = struct
 
   let callstyle = Arch_full.StackDirect
 
+  (* The end of an iteration of a [repeat] loop writes the count to RCX. *)
+  let loop_count_reg = Some RCX
+
   (* A "call" to a symbol defined in the same object is resolved by the
      linker without any thunk on x86-64. *)
   let veneer_registers = []

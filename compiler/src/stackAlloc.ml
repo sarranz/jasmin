@@ -84,7 +84,9 @@ let pp_sao fmt sao =
     (pp_list "@;" pp_alloc) sao.sao_alloc
     (pp_list "@;" (Printer.pp_to_save ~debug:true)) sao.sao_to_save
     (Printer.pp_saved_stack ~debug:true) sao.sao_rsp
-    (Printer.pp_return_address ~debug:true) sao.sao_return_address
+    (Printer.pp_return_address ~debug:true) sao.sao_return_address;
+  Format.fprintf fmt "@;max loop depth = %a"
+    Z.pp_print (Conv.z_of_cz sao.sao_max_loop_depth)
 
 let pp_oracle up fmt saos =
   let open Compiler in
@@ -131,7 +133,29 @@ let memory_analysis pp_sr pp_err ~debug callee_saved_strategy up =
     List.map (fun (x,ws,ofs) -> ((Conv.cvar_of_var x, ws), Conv.cz_of_int ofs)) slots in
   let cglobs = do_slots gao.gao_slots in
   
-  let mk_csao fn = 
+  (* Nesting depth of the [repeat] loops, as in loop_depth.v. A function only
+     calls functions that are defined before it, so the recursion on callees
+     terminates. *)
+  let loop_depth_tbl = Hf.create 117 in
+  let rec loop_depth_i d i =
+    match i.i_desc with
+    | Cassgn _ | Copn _ | Csyscall _ | Cassert _ -> d
+    | Cif (_, c1, c2) -> loop_depth_c (loop_depth_c d c2) c1
+    | Cfor (FIrange _, c) -> loop_depth_c d c
+    | Cfor (FIrepeat _, c) -> max d (loop_depth_c 0 c + 1)
+    | Cwhile (_, c, _, _, c') -> loop_depth_c (loop_depth_c d c') c
+    | Ccall (_, fn, _) -> max d (loop_depth_fn fn)
+  and loop_depth_c d c = List.fold_left loop_depth_i d c
+  and loop_depth_fn fn =
+    try Hf.find loop_depth_tbl fn
+    with Not_found ->
+      let fd = List.find (fun fd -> fd.f_name = fn) (snd p) in
+      let d = loop_depth_c 0 fd.f_body in
+      Hf.add loop_depth_tbl fn d;
+      d
+  in
+
+  let mk_csao fn =
     let sao = Hf.find sao fn in
     let align = sao.sao_align in
     let size = sao.sao_size in
@@ -161,6 +185,7 @@ let memory_analysis pp_sr pp_err ~debug callee_saved_strategy up =
         sao_extra_size = Z0;
         sao_max_size = Z0;
         sao_max_call_depth = Z0;
+        sao_max_loop_depth = Conv.cz_of_int (loop_depth_fn fn);
         sao_params = List.map (Option.map conv_pi) sao.sao_params;
         sao_return = List.map (Option.map Conv.nat_of_int) sao.sao_return;
         sao_slots  = do_slots sao.sao_slots;
