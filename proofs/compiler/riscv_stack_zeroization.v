@@ -147,6 +147,8 @@ Definition stack_zeroization_cmd
     Error err_sct
   | SZSunrolled =>
     ok (stack_zero_unrolled rsp ws_align ws stk_max, stack_zero_unrolled_vars)
-  end. 
+  | SZShwloop =>
+    Error (err "Strategy ""hwloop"" is not supported in RISC-V"%string)
+  end.
 
 End STACK_ZEROIZATION.

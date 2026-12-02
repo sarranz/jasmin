@@ -247,11 +247,101 @@ Definition unrolled_large_cmd ws_align ws (stk_max : Z) : lcmd :=
 Definition unrolled_large_vars :=
   sv_of_list v_var [:: vlri, tmpi & vflags].
 
+Let acci : var_i := mk_var_i (to_var RAX).
+Let cnti : var_i := mk_var_i (to_var RCX).
+Let savi : var_i := mk_var_i (to_var R8).
+
+Definition hwloop_cmd (lbl : label) ws_align ws (stk_max : Z) : lcmd :=
+  (* tmp = rsp; *)
+  let i0 := Lopn [:: LLvar tmpi ] (Ox86 (MOV U64)) [:: rvar rspi ] in
+
+  (* sav = rax; *)
+  let i1 := Lopn [:: LLvar savi ] (Ox86 (MOV U64)) [:: rvar acci ] in
+
+  (* rsp &= - (wsize_size ws_align); *)
+  let i2 :=
+    Lopn
+      (flags_lexprs ++ [:: LLvar rspi ])
+      (Ox86 (AND U64))
+      [:: rvar rspi; rconst U64 (- wsize_size ws_align) ]
+  in
+
+  (* rsp -= stk_max *)
+  let i3 :=
+    Lopn
+      (flags_lexprs ++ [:: LLvar rspi ])
+      (Ox86 (SUB U64))
+      [:: rvar rspi; rconst U64 stk_max ]
+  in
+
+  (* off = rsp; *)
+  let i4 := Lopn [:: LLvar offi ] (Ox86 (MOV U64)) [:: rvar rspi ] in
+
+  (* cnt = stk_max / wsize_size ws; *)
+  let i5 :=
+    Lopn
+      [:: LLvar cnti ]
+      (Ox86 (MOV U64))
+      [:: rconst U64 (stk_max / wsize_size ws) ]
+  in
+
+  (* rax = 0; *)
+  let i6 := Lopn [:: LLvar acci ] (Ox86 (MOV U64)) [:: rconst U64 0 ] in
+
+  (* loop cnt { *)
+  let i7 := Lloop_begin (Fvar cnti) in
+  let i8 := Llabel InternalLabel lbl in
+
+  (* (ws)[off], off = #STOS_ws(rax, off); *)
+  let i9 :=
+    Lopn
+      [:: Store Aligned ws (Fvar offi); LLvar offi ]
+      (Ox86 (STOS ws))
+      [:: rvar acci; rvar offi ]
+  in
+
+  (* } *)
+  let i10 := Lloop_end true (cnti, fnonzero Uptr cnti) lbl in
+
+  (* rax = sav; *)
+  let i11 := Lopn [:: LLvar acci ] (Ox86 (MOV U64)) [:: rvar savi ] in
+
+  (* rsp = tmp *)
+  let i12 := Lopn [:: LLvar rspi ] (Ox86 (MOV U64)) [:: rvar tmpi ] in
+
+  map
+    (MkLI dummy_instr_info)
+    [:: i0; i1; i2; i3; i4; i5; i6; i7; i8; i9; i10; i11; i12 ].
+
+(* [rax] is saved in [sav] and restored, so it is not written. *)
+Definition hwloop_vars :=
+  sv_of_list v_var [:: tmpi, offi, cnti, savi & vflags].
+
 Definition x86_stack_zero_unrolled ws_align ws stk_max :=
   if (ws <= U64)%CMP then
     (unrolled_small_cmd ws_align ws stk_max, unrolled_small_vars)
   else
     (unrolled_large_cmd ws_align ws stk_max, unrolled_large_vars).
+
+(* There is no vector form of [stos]. *)
+Definition x86_stack_zero_hwloop lbl ws_align ws stk_max :
+  cexec (lcmd * Sv.t) :=
+  let msg :=
+    "The clear step of the hwloop strategy must be at most u64"%string
+  in
+  let err :=
+    {|
+      pel_msg := compiler_util.pp_s msg;
+      pel_fn := None;
+      pel_fi := None;
+      pel_ii := None;
+      pel_vi := None;
+      pel_pass := Some "stack zeroization"%string;
+      pel_internal := false;
+    |}
+  in
+  Let _ := assert (ws <= U64)%CMP err in
+  ok (hwloop_cmd lbl ws_align ws stk_max, hwloop_vars).
 
 End RSP.
 
@@ -261,6 +351,7 @@ Definition x86_stack_zero_cmd
   | SZSloop => ok (x86_stack_zero_loop rspn lbl ws_align ws stk_max)
   | SZSloopSCT => ok (x86_stack_zero_loopSCT rspn lbl ws_align ws stk_max)
   | SZSunrolled => ok (x86_stack_zero_unrolled rspn ws_align ws stk_max)
+  | SZShwloop => x86_stack_zero_hwloop rspn lbl ws_align ws stk_max
   end.
 
 End STACK_ZEROIZATION.

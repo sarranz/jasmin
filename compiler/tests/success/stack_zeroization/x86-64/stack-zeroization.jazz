@@ -46,3 +46,18 @@ export fn main12(reg u64 p) { f(p); }
 
 #[stackzero=unrolled, stackzerosize=u256]
 export fn main13(reg u64 p) { f(p); }
+
+#[stackzero=hwloop]
+export fn main14(reg u64 p) { f(p); }
+
+#[stackzero=hwloop, stackzerosize=u8]
+export fn main15(reg u64 p) { f(p); }
+
+#[stackzero=hwloop, stackzerosize=u16]
+export fn main16(reg u64 p) { f(p); }
+
+#[stackzero=hwloop, stackzerosize=u32]
+export fn main17(reg u64 p) { f(p); }
+
+#[stackzero=hwloop, stackzerosize=u64]
+export fn main18(reg u64 p) { f(p); }
