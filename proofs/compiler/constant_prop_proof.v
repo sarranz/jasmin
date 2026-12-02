@@ -896,12 +896,14 @@ Section PROPER.
     by move=> [];rewrite /RelationPairs.RelCompFun /= => -> ->.
   Qed.
 
-  Local Lemma Wfor v dir lo hi c: Pc c -> Pr (Cfor v (dir,lo,hi) c).
+  Local Lemma Wfor fi c: Pc c -> Pr (Cfor fi c).
   Proof.
     move=> Hc ii m1 m2 Heq /=.
     rewrite /const_prop_ir -/(const_prop_i _).
-    have -> : const_prop_e None m1 lo = const_prop_e None m2 lo by rewrite Heq.
-    have -> : const_prop_e None m1 hi = const_prop_e None m2 hi by rewrite Heq.
+    have -> :
+      map_pexpr_fi (const_prop_e None m1) fi =
+      map_pexpr_fi (const_prop_e None m2) fi.
+    + by case: fi => [x dir lo hi | e] /=; rewrite !Heq.
     set ww1 := remove_cpm _ _; set ww2 := remove_cpm _ _.
     have Hw: Mvar_eq ww1 ww2 by rewrite /ww1 /ww2 Heq.
     move: (Hw) => /Hc; case: const_prop => ??; case: const_prop => ?? [].
@@ -1175,25 +1177,36 @@ Local Opaque opp_word.
     1-2: by move=> ?? [hval hu];split =>//; apply merge_cpmP; auto.
     + by apply hc1.
     by apply hc2.
-  + move=> i dir lo hi c hc ii m /=.
+  + move=> [i dir lo hi | e] c hc ii m /=.
+    - set m' := remove_cpm _ _.
+      have /= := hc m'.
+      case: const_prop => mc c2 /= {}hc.
+      apply wequiv_for_uincl with (cmpl_inv m').
+      + by apply cmpl_inv_remove.
+      + by apply const_prop_esPe.
+      + move => j s1 s2 s1' /st_relP [-> /= [hval hvm1]] Hw.
+        have Hm' : valid_cpm (evm s1') m'.
+        + have Hmi : Mvar_eq m' (Mvar.remove m' i).
+          + move=> z;rewrite Mvar.removeP;case:ifPn => [/eqP <- | Hneq //].
+            rewrite /m'.
+            move: (remove_cpm_spec m
+              (write_i (Cfor (FIrange i dir lo hi) c)) i).
+            by case: Mvar.get => // a [];
+              rewrite write_i_for /write_fi /=; clear; SvD.fsetdec.
+          have -> := valid_cpm_m (refl_equal (evm s1')) Hmi.
+          by apply: remove_cpm1P Hw hval.
+        have /(_ _ (value_uincl_refl _)) [vm1' -> hvm1'] :=
+          write_var_uincl hvm1 _ Hw.
+        by eexists.
+      apply: remove_cpm_write1 hc => //.
+      by rewrite write_i_for /write_fi /=; clear; SvD.fsetdec.
     set m' := remove_cpm _ _.
     have /= := hc m'.
     case: const_prop => mc c2 /= {}hc.
-    apply wequiv_for_uincl with (cmpl_inv m').
+    apply wequiv_for_repeat_uincl.
     + by apply cmpl_inv_remove.
     + by apply const_prop_esPe.
-    + move => j s1 s2 s1' /st_relP [-> /= [hval hvm1]] Hw.
-      have Hm' : valid_cpm (evm s1') m'.
-      + have Hmi : Mvar_eq m' (Mvar.remove m' i).
-        + move=> z;rewrite Mvar.removeP;case:ifPn => [/eqP <- | Hneq //].
-          rewrite /m'; move: (remove_cpm_spec m (write_i (Cfor i (dir, lo, hi) c)) i).
-          by case: Mvar.get => // a []; rewrite write_i_for;clear; SvD.fsetdec.
-        have -> := valid_cpm_m (refl_equal (evm s1')) Hmi.
-        by apply: remove_cpm1P Hw hval.
-      have /(_ _ (value_uincl_refl _)) [vm1' -> hvm1'] := write_var_uincl hvm1 _ Hw.
-      by eexists.
     apply: remove_cpm_write1 hc => //.
-    by rewrite write_i_for; clear; SvD.fsetdec.
   + rewrite /Pc => a c e ii' c' hc hc' ii m /=.
     set m' := remove_cpm m (write_i (Cwhile a c e ii' c')).
     have := hc m'; case: const_prop => mc c2 /= {}hc.

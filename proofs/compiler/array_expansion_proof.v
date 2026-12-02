@@ -745,10 +745,16 @@ Proof using Hcomp hwf.
   + move=> e1 c1 c1' hc1 hc1' ii i2_ /=; t_xrbindP => e2 he c2 /hc1{}hc1 c2' /hc1'{}hc1' <-.
     apply wequiv_if_rel_eq with checker_exp m m m => //.
     by split => //=; rewrite he.
-  + move=> x1 dir lo1 hi1 c1 hc ii i2_ /=; t_xrbindP => hx1 lo2 hlo hi2 hhi c2 /hc{}hc <-.
-    apply wequiv_for_rel_eq with checker_exp m m => //.
-    + by split => //=; rewrite hlo hhi.
-    by split => //=; rewrite hx1.
+  + move=> [x1 dir lo1 hi1 | e1] c1 hc ii i2_ /=; t_xrbindP.
+    - move=> hx1 _ lo2 hlo hi2 hhi <- c2 /hc{}hc <-.
+      have hx1' : Sv.mem x1 (svars m).
+      + by apply/Sv_memP; move/Sv.subset_spec: hx1; apply; SvD.fsetdec.
+      apply wequiv_for_rel_eq with checker_exp m m => //.
+      + by split => //=; rewrite hlo hhi.
+      by split => //=; rewrite hx1'.
+    move=> _ e2 he <- c2 /hc{}hc <-.
+    apply wequiv_for_repeat_rel_eq with checker_exp m => //.
+    by split => //=; rewrite he.
   + move=> al c1 e1 ii' c1' hc1 hc1' ii i2_ /=; t_xrbindP => e2 he c2 /hc1{}hc1 c2' /hc1'{}hc1' <-.
     apply wequiv_while_rel_eq with checker_exp m => //.
     by split => //=; rewrite he.
