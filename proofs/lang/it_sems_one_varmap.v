@@ -402,7 +402,16 @@ Proof.
     + by move=> *; apply F_throw.
     + move=> e c1 c2 hc1 hc2 s; rewrite interp_bind F_iresult; apply eqit_bind; first reflexivity.
       by move=> []; [apply hc1 | apply hc2].
-    + by move=> *; apply F_throw.
+    + move=> fi c hc s; case: fi => [? ? ? ? | e] /=.
+      + by apply F_throw.
+      rewrite interp_bind F_iresult; apply eqit_bind; first reflexivity.
+      move=> rn; rewrite /isem_repeat_loop.
+      elim: rn (Sv.empty, s) => [ | z rn ih] ks /=.
+      + by rewrite interp_ret; reflexivity.
+      rewrite interp_bind; apply eqit_bind; last by move=> ?; apply ih.
+      rewrite /isem_repeat_round interp_bind hc; apply eqit_bind.
+      + reflexivity.
+      move=> ?; rewrite interp_ret; reflexivity.
     + move=> al c e iiw c' hc hc' s.
       rewrite /isem_while_loop; apply interp_iter'_eutt => s1.
       rewrite /isem_while_round !interp_bind hc; apply eqit_bind; first reflexivity.
@@ -455,7 +464,16 @@ Proof.
   + by move=> *; apply F_throw.
   + move=> e c1 c2 hc1 hc2 s; rewrite interp_bind F_iresult; apply eqit_bind; first reflexivity.
     by move=> []; [apply hc1 | apply hc2].
-  + by move=> *; apply F_throw.
+  + move=> fi c hc s; case: fi => [? ? ? ? | e] /=.
+    + by apply F_throw.
+    rewrite interp_bind F_iresult; apply eqit_bind; first reflexivity.
+    move=> rn; rewrite /isem_repeat_loop.
+    elim: rn (Sv.empty, s) => [ | z rn ih] ks /=.
+    + by rewrite interp_ret; reflexivity.
+    rewrite interp_bind; apply eqit_bind; last by move=> ?; apply ih.
+    rewrite /isem_repeat_round interp_bind hc; apply eqit_bind.
+    + reflexivity.
+    move=> ?; rewrite interp_ret; reflexivity.
   + move=> al c e iiw c' hc hc' s.
     rewrite /isem_while_loop; apply interp_iter'_eutt => s1.
     rewrite /isem_while_round !interp_bind hc; apply eqit_bind; first reflexivity.
