@@ -528,12 +528,18 @@ Proof using Hp.
     + by split; try done; SvD.fsetdec.
     + by apply: (Hc1 _ _ _ _ hc1); SvD.fsetdec.
     by apply: (Hc2 _ _ _ _ hc2); SvD.fsetdec. }
-  { move=> v dir lo hi c Hc ii fii X c' hsub /=.
+  { move=> fi c Hc ii fii X c' hsub /=.
     t_xrbindP => c1' hc <-.
     rewrite vars_I_for in hsub.
-    apply wequiv_for_rel_eq with checker_st_eq_on X X => //.
-    + by split => //; rewrite /read_es /= read_eE; SvD.fsetdec.
-    + by split; try done; SvD.fsetdec.
+    case: fi hsub => [x dir lo hi | e] hsub.
+    + rewrite /= !read_eE in hsub.
+      apply wequiv_for_rel_eq with checker_st_eq_on X X => //.
+      + by split => //; rewrite /read_es /= !read_eE; SvD.fsetdec.
+      + by split; try done; SvD.fsetdec.
+      by apply: (Hc _ _ _ _ hc); SvD.fsetdec.
+    rewrite /= read_eE in hsub.
+    apply wequiv_for_repeat_rel_eq with checker_st_eq_on X => //.
+    + by split => //; rewrite /read_es /= !read_eE; SvD.fsetdec.
     by apply: (Hc _ _ _ _ hc); SvD.fsetdec. }
   { move=> a c e info c' Hc Hc' ii fii X c'' hsub /=.
     t_xrbindP => c1' hc c2' hc' <-.

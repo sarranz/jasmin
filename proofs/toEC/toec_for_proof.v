@@ -126,9 +126,9 @@ Lemma wequiv_for_rename X ii dir lo hi c c' x x' :
   vtype x = vtype x' ->
   wequiv_rec p' p ev ev eq_spec (st_eq_on X) c' c (st_eq_on X) ->
   wequiv_rec p' p ev ev eq_spec (st_eq_on X)
-    [:: MkI ii (Cfor x' (dir, lo, hi)
+    [:: MkI ii (Cfor (FIrange x' dir lo hi)
                   (MkI ii (Cassgn x AT_inline (vtype x) (Plvar x')) :: c')) ]
-    [:: MkI ii (Cfor x (dir, lo, hi) c) ]
+    [:: MkI ii (Cfor (FIrange x dir lo hi) c) ]
     (st_eq_on X).
 Proof using Hp.
   move=> HX Hx /Sv_memP Hx' Hty Hc.
@@ -140,7 +140,7 @@ Proof using Hp.
     apply wrequiv_sem_bound.
     apply wrequiv_weaken with (P := st_eq_on X) (Q := eq).
     - done.
-    - by move=>?? ->.
+    - by move=>?? ->; exact: values_uincl_refl.
     - apply st_eq_on_pexprs.
       rewrite 2!read_es_cons.
       clear -HX; SvD.fsetdec.
@@ -187,6 +187,19 @@ Proof using Hp.
   }
 Qed.
 
+(* The target loop [for r = 0 to e] succeeds when the count is at most 0,
+   while the source [repeat e] fails, so the success of [p'] does not imply
+   that of [p]. *)
+Lemma toec_for_repeat_case X ii e c c' :
+  ~~ Sv.mem (v_var (fresh_repeat_counter fresh_var_ident ii)) X ->
+  wequiv_rec p' p ev ev eq_spec (st_eq_on X) c' c (st_eq_on X) ->
+  wequiv_rec p' p ev ev eq_spec (st_eq_on X)
+    [:: MkI ii (Cfor (FIrange (fresh_repeat_counter fresh_var_ident ii)
+                         UpTo (Pconst 0) e) c')]
+    [:: MkI ii (Cfor (FIrepeat e) c)]
+    (st_eq_on X).
+Proof. Admitted. (* TODO_HWLOOP: toec_for repeat *)
+
 Lemma toec_for_body : forall c, Pc c.
 Proof using Hp.
   apply (cmd_rect (Pr := Pi_r) (Pi := Pi)).
@@ -230,22 +243,28 @@ Proof using Hp.
     - apply Hc2. SvD.fsetdec. done.
   }
   (* Cfor *)
-  { move=> v dir lo hi c Hc ii V HV i /=.
+  { move=> fi c Hc ii V HV i.
     rewrite vars_I_for in HV.
-    t_xrbindP => ir'.
-    case: ifPn => hwr.
-    - t_xrbindP => c' hc' <- <-.
-      apply wequiv_for_rel_eq with checker_st_eq_on V V => //.
-      + split; [done| done|].
-        rewrite /read_es /= read_eE.
-        SvD.fsetdec.
-      + split; try done; SvD.fsetdec.
-      + by apply Hc => //; SvD.fsetdec.
-    - t_xrbindP => c' hc'.
-      t_xrbindP => Hassert /= <- <-.
-      apply wequiv_for_rename => //.
-      1-2: SvD.fsetdec.
-      apply Hc => //; SvD.fsetdec.
+    case: fi HV => [v dir lo hi | e] HV /=.
+    - rewrite /= !read_eE in HV.
+      t_xrbindP => ir'.
+      case: ifPn => hwr.
+      + t_xrbindP => c' hc' <- <-.
+        apply wequiv_for_rel_eq with checker_st_eq_on V V => //.
+        * split; [done| done|].
+          rewrite /read_es /= !read_eE.
+          SvD.fsetdec.
+        * split; try done; SvD.fsetdec.
+        * by apply Hc => //; SvD.fsetdec.
+      + t_xrbindP => c' hc'.
+        t_xrbindP => Hassert /= <- <-.
+        apply wequiv_for_rename => //.
+        1-2: SvD.fsetdec.
+        apply Hc => //; SvD.fsetdec.
+    t_xrbindP => ir' c' hc'.
+    t_xrbindP => Hassert /= <- <-.
+    apply toec_for_repeat_case => //.
+    apply Hc => //; SvD.fsetdec.
   }
   { move=> a c1 e ii' c2 Hc1 Hc2 ii V HV i /=.
     t_xrbindP => ir' c1' Hc1' c2' Hc2' <- <-.

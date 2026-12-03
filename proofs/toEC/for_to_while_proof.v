@@ -96,13 +96,15 @@ move: c; apply (cmd_rect (Pr := Li_r) (Pi := Li) (Pc := Lc)) => //; rewrite /Li_
 + move=> e c1 c2 hc1 hc2 ii V O I c_ /=.
   t_xrbindP => -[I1 c1_] /hc1{}hc1 [I2 c2_] /hc2{}hc2 [<- _].
   by rewrite read_Ii read_i_if read_eE; clear -hc1 hc2; SvD.fsetdec.
-+ move=> x d lo hi c hc ii V O I c_ /=.
++ move=> fi c hc ii V O I c_.
+  case: fi => [x d lo hi | e]; last by move=> /= h; discriminate h.
+  move=> /=.
   have hl : forall V0 s c1,
     loop (ftw_c V0 c) ii loop_counter Sv.empty (Sv.add x Sv.empty) O = ok (s, c1) ->
     Sv.Subset (read_e_rec (read_e_rec s hi) lo)
-      (Sv.union O (read_I (MkI ii (Cfor x (d, lo, hi) c)))).
+      (Sv.union O (read_I (MkI ii (Cfor (FIrange x d lo hi) c)))).
   + move=> V0 s c1 /(loop_live (U := read_c c)) -/(_ (fun s s1 c => hc V0 s s1 c)).
-    by rewrite read_Ii read_i_for !read_eE; clear; SvD.fsetdec.
+    by rewrite read_Ii read_i_for /= !read_eE; clear; SvD.fsetdec.
   case: d hl => hl /=; t_xrbindP => _ [[V0 cb] b] _ /=; t_xrbindP.
   + by move=> -[s c1] /hl h [<- _].
   by move=> -[s c1] /hl h [<- _].
@@ -164,16 +166,18 @@ move: c; apply (cmd_rect (Pr := Wi_r) (Pi := Wi) (Pc := Wc)) => //; rewrite /Wi_
   t_xrbindP => -[I1 c1_] /hc1{}hc1 [I2 c2_] /hc2{}hc2 [_ <-] z hz.
   rewrite write_c_cons write_c_nil !write_Ii !write_i_if.
   by move=> /Sv.union_spec [/Sv.union_spec [/(hc1 _ hz) | /(hc2 _ hz)] | ]; clear; SvD.fsetdec.
-+ move=> x d lo hi c hc ii V O I c_ /=.
++ move=> fi c hc ii V O I c_.
+  case: fi => [x d lo hi | e]; last by move=> /= h; discriminate h.
+  move=> /=.
   have hl : forall V0 cb s c1 lo0 hi0 z, Sv.Subset V V0 ->
     (forall z, Sv.In z (write_c cb) -> ~ Sv.In z V) ->
     loop (ftw_c V0 c) ii loop_counter Sv.empty (Sv.add x Sv.empty) O = ok (s, c1) ->
     Sv.In z V ->
     Sv.In z (write_c (cb ++ (if Sv.mem x O then guarded_while_of_for ii x d lo0 hi0 c1
                              else while_of_for ii x d lo0 hi0 c1))) ->
-    Sv.In z (write_I (MkI ii (Cfor x (d, lo, hi) c))).
+    Sv.In z (write_I (MkI ii (Cfor (FIrange x d lo hi) c))).
   + move=> V0 cb s c1 lo0 hi0 z hV hcb /dead_code_proof.loopP [_ [s2 [/hc{}hc _]]] hz.
-    rewrite write_c_app write_Ii write_i_for.
+    rewrite write_c_app write_Ii write_i_for /=.
     have {}hc : Sv.In z (write_c c1) -> Sv.In z (write_c c) by apply hc; clear -hV hz; SvD.fsetdec.
     case: Sv.mem; rewrite ?write_guarded_while_of_for ?write_while_of_for.
     + by move=> h; have h2 := hcb z; clear -hz hc h h2; SvD.fsetdec.
@@ -223,7 +227,8 @@ Lemma wequiv_while_for (R : seq Z -> rel_c) (Rj : Z -> seq Z -> rel_c) (P Q : re
   (forall j js t s, R (j :: js) t s ->
      exists2 s', write_var x (Vint j) s = ok s' & Rj j js t s') ->
   (forall j js, wequiv_ftw (Rj j js) body c (R js)) ->
-  wequiv_ftw P [:: MkI ii (Cwhile a [::] cond inf body)] [:: MkI ii' (Cfor x (d, lo, hi) c)] Q.
+  wequiv_ftw P [:: MkI ii (Cwhile a [::] cond inf body)]
+    [:: MkI ii' (Cfor (FIrange x d lo hi) c)] Q.
 Proof.
 move=> hP hR hw hbody t s hts.
 case hc: (sem_cond (spp := spp) (p_globs p') cond t) => [b | err]; last first.
@@ -231,7 +236,8 @@ case hc: (sem_cond (spp := spp) (p_globs p') cond t) => [b | err]; last first.
   apply xrutt.xrutt_CutL.
   by rewrite /core_logics.errcutoff /is_error /= mid12.
 have [bnds hb hR0] := hP _ _ _ hts hc.
-rewrite /isem_cmd_ /= /isem_bound hb /= bind_ret_l !bind_ret_r.
+rewrite /isem_cmd_ /= /isem_fi (sem_fi_FIrange x d hb) /=.
+rewrite bind_ret_l !bind_ret_r.
 move: (wrange _ _ _) t s hR0 {hts hc hb} => js; elim: js => [ | j js ih] t s hjs.
 all: rewrite /isem_while_loop unfold_iter /isem_while_round /= bind_ret_l /isem_cond.
 all: case hc: (sem_cond (spp := spp) (p_globs p') cond t) => [bc | err] /=; last first.
@@ -241,7 +247,7 @@ all: case hc: (sem_cond (spp := spp) (p_globs p') cond t) => [bc | err] /=; last
   by rewrite bind_ret_l bind_ret_l /=; apply xrutt.xrutt_Ret.
 have /= ? := hR _ _ _ _ hjs hc; subst bc.
 have [s1 hws hRj] := hw _ _ _ _ hjs.
-rewrite /isem_for_round /iwrite_var hws /= !bind_ret_l bind_bind.
+rewrite /isem_for_round /init_iteration /= hws /= !bind_ret_l bind_bind.
 apply xrutt_facts.xrutt_bind with (RR := R js); first exact: hbody hRj.
 by move=> t2 s2 hR2; rewrite bind_ret_l; apply xrutt.xrutt_add_Tau_l; exact: ih.
 Qed.
@@ -408,7 +414,7 @@ Lemma wequiv_while_of_for (g : bool) ii ii' (x : var_i) d lo hi b c c1 s1 s2 :
       & g -> exists kst vb, [/\ sem_pexpr (p_globs p) s eo >>= to_int = ok kst,
                 sem_pexpr (p_globs p') t b >>= to_int = ok vb & in_rng d kst vb]])
     (while_of_for ii x d (if d is UpTo then eo else b) (if d is UpTo then b else eo) c1)
-    [:: MkI ii' (Cfor x (d, lo, hi) c)]
+    [:: MkI ii' (Cfor (FIrange x d lo hi) c)]
     (fun t s => exists k vb, [/\ st_eq_on (Sv.remove x s1) t s,
         sem_pexpr (p_globs p') t b >>= to_int = ok vb,
         (evm t).[x] = Vint k, ~~ in_rng d k vb
@@ -515,7 +521,7 @@ Lemma ftw_for_aux V O ii (x : var_i) d lo hi c sfx V0 cb b s1 c1 :
   wequiv_ftw (st_eq_on (read_e_rec (read_e_rec s1 hi) lo))
     (cb ++ (if Sv.mem x O then guarded_while_of_for ii x d lo0 hi0 c1
             else while_of_for ii x d lo0 hi0 c1))
-    [:: MkI ii (Cfor x (d, lo, hi) c)] (st_eq_on O).
+    [:: MkI ii (Cfor (FIrange x d lo hi) c)] (st_eq_on O).
 Proof using Hp.
 move=> eo eb hV hO hxc hc hlb hloop lo0 hi0.
 have hW : Sv.Subset (Sv.add x (write_c c)) V by rewrite /vars_c in hV; clear -hV; SvD.fsetdec.
@@ -537,7 +543,7 @@ have hs2' : Sv.Subset s2 (Sv.add x s1) by clear -hs2; SvD.fsetdec.
 set I := read_e_rec (read_e_rec s1 hi) lo.
 have hI : Sv.Subset I V by rewrite /I !read_eE; clear -hs1V hV; SvD.fsetdec.
 have hebI : Sv.Subset (read_e eb) I by rewrite /I /eb !read_eE; case: (d); clear; SvD.fsetdec.
-rewrite -[[:: MkI ii (Cfor _ _ _)]]cat0s.
+rewrite -[[:: MkI ii (Cfor _ _)]]cat0s.
 apply wequiv_cat with (fun t s => st_eq_on I t s /\
   sem_pexpr (p_globs p') t b >>= to_int = sem_pexpr (p_globs p) s eb >>= to_int).
 + exact: hcb.
@@ -570,7 +576,7 @@ rewrite /guarded_while_of_for; apply wequiv_if_left => -[]; last first.
   by apply: st_rel_weaken heq => ??; apply eq_onI; clear -hOs1 hs1I; SvD.fsetdec.
 have hWT := wequiv_while_of_for (g := true) ii ii hsb hxb hbw hxc1 hxc hs2' hIH.
 move: hWT; rewrite /lo0 /hi0 /eo /eb => hWT.
-rewrite -[[:: MkI ii (Cfor _ _ _)]]cats0.
+rewrite -[[:: MkI ii (Cfor _ _)]]cats0.
 eapply wequiv_cat; first (eapply wequiv_weaken; last exact: hWT).
 + move=> t s [[heq hb] hcd]; have [z1 [z2 [hbnd hbc hvb heo]]] := hval _ _ _ heq hb hcd.
   split => //; first by apply: st_rel_weaken heq => ??; apply eq_onI; clear -heoI hs1I; SvD.fsetdec.
@@ -594,14 +600,20 @@ by apply: hvm; clear -hy hne hOs1; SvD.fsetdec.
 Qed.
 
 Lemma ftw_forP V O I c' ii x d lo hi c :
-  Sv.Subset (vars_I (MkI ii (Cfor x (d, lo, hi) c))) V -> Sv.Subset O V ->
+  Sv.Subset (vars_I (MkI ii (Cfor (FIrange x d lo hi) c))) V -> Sv.Subset O V ->
   (forall V' O' I' c'', Sv.Subset (vars_c c) V' -> Sv.Subset O' V' ->
      for_to_while_c (for_to_while_i fresh_var_ident V') c O' = ok (I', c'') ->
      wequiv_ftw (st_eq_on I') c'' c (st_eq_on O')) ->
-  for_to_while_i fresh_var_ident V (MkI ii (Cfor x (d, lo, hi) c)) O = ok (I, c') ->
-  wequiv_ftw (st_eq_on I) c' [:: MkI ii (Cfor x (d, lo, hi) c)] (st_eq_on O).
+  for_to_while_i fresh_var_ident V (MkI ii (Cfor (FIrange x d lo hi) c)) O =
+    ok (I, c') ->
+  wequiv_ftw (st_eq_on I) c' [:: MkI ii (Cfor (FIrange x d lo hi) c)]
+    (st_eq_on O).
 Proof using Hp.
 rewrite vars_I_for => hV hO hc /=.
+have {}hV : Sv.Subset
+  (Sv.union (Sv.union (vars_c c) (Sv.singleton x))
+     (Sv.union (read_e lo) (read_e hi))) V.
++ by move: hV; rewrite /= !read_eE; clear; SvD.fsetdec.
 t_xrbindP => /Sv_memP hxc.
 case: d => /=; t_xrbindP => -[[V0 cb] b] hlb /=; t_xrbindP => -[s1 c1] hloop [<- <-].
 + exact: (ftw_for_aux (d := UpTo) hV hO hxc hc hlb hloop).
@@ -701,7 +713,9 @@ move: c; apply (cmd_rect (Pr := Pi_r) (Pi := Pi) (Pc := Pc)) => //; rewrite /Pi_
     by apply st_rel_weaken => ??; apply eq_onI; rewrite read_eE; clear; SvD.fsetdec.
   apply wequiv_weaken with (st_eq_on I2) (st_eq_on O) => //.
   by apply st_rel_weaken => ??; apply eq_onI; rewrite read_eE; clear; SvD.fsetdec.
-+ by move=> x d lo hi c hc ii V O I c' hV hO; apply: ftw_forP.
++ move=> fi c hc ii V O I c' hV hO.
+  case: fi hV => [x d lo hi | e]; last by move=> _ /= h; discriminate h.
+  by move=> hV; apply: ftw_forP.
 + move=> a c1 e inf c2 hc1 hc2 ii V O I c_ hV hO /=; rewrite vars_I_while in hV.
   set dobody := (X in dead_code.wloop X).
   t_xrbindP => -[sv1 [c1' c2']] hloop [<- <-].

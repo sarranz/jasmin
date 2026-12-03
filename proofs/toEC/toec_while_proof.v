@@ -85,7 +85,11 @@ Proof.
   { move=> e c1 c2 Hc1 Hc2 ii i <-. apply wequiv_if_eq => //.
     case. by apply Hc1. by apply Hc2.
   }
-  { move=> v dir lo hi c Hc ii i <-. eapply wequiv_for_eq => //.
+  { move=> fi c Hc ii i <-.
+    case: fi => [x dir lo hi | e].
+    + eapply wequiv_for_eq => //.
+      by apply Hc.
+    eapply wequiv_for_repeat_eq => //.
     by apply Hc.
   }
   { move=> a cdo e info cwh Hcdo Hcwh ii cf <-.
