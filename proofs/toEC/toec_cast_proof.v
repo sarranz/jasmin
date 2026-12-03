@@ -208,6 +208,21 @@ Proof.
   by apply: rbindP => zhi /(toec_cast_te_of_valP (ty := aint)) ->.
 Qed.
 
+Lemma toec_cast_fiP (wdb: enforce_defined_variables) fi :
+  wrequiv eq (λ s, sem_fi gd s (map_pexpr_fi (toec_cast_te aint) fi))
+    (λ s, sem_fi gd s fi) eq.
+Proof.
+  move=> s _ r <- h.
+  exists r => //.
+  move: h.
+  case: fi => [i d lo hi | e] /=.
+  + rewrite /sem_fi /sem_pexpr_int.
+    apply: rbindP => zlo /(toec_cast_te_of_valP (ty := aint)) ->.
+    by apply: rbindP => zhi /(toec_cast_te_of_valP (ty := aint)) ->.
+  rewrite /sem_fi /sem_pexpr_int.
+  by apply: rbindP => z /(toec_cast_te_of_valP (ty := aint)) ->.
+Qed.
+
 Lemma toec_cast_lvP (wdb: enforce_defined_variables) x v :
   wrequiv eq (write_lval gd (toec_cast_lv x) v) (write_lval gd x v) eq.
 Proof.
@@ -341,11 +356,14 @@ Proof.
   - move=> e c1 c2 hc1 hc2 ii.
     apply wequiv_if; last by case.
     exact: toec_cast_condP.
-  - move=> v dir lo hi c hc ii.
-    apply wequiv_for with eq => //.
-    + exact: toec_cast_boundP.
-    move=> i.
-    by apply wrequiv_eq.
+  - move=> fi c hc ii.
+    case: fi => [i dir lo hi | e] /=.
+    + apply wequiv_for with eq => //.
+      + exact: toec_cast_fiP (FIrange i dir lo hi).
+      move=> j.
+      by apply wrequiv_eq.
+    apply wequiv_for_repeat => //.
+    exact: toec_cast_fiP (FIrepeat e).
   - move=> a c e ii' c' hc hc' ii.
     apply wequiv_while => //.
     exact: toec_cast_condP.
