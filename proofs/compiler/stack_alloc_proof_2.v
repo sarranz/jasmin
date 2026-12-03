@@ -2435,9 +2435,6 @@ Proof.
   apply wf_table_vars_merge; auto.
 Qed.
 
-Local Lemma Wfor v dir lo hi c: Pc c -> Pi_r (Cfor v (dir,lo,hi) c).
-Proof. done. Qed.
-
 Lemma loop2_invariant ii check_c2 n table rmap table' rmap' e' c1' c2':
   (forall table rmap table1 rmap1 table2 rmap2 e' c1' c2',
     check_c2 table rmap = ok ((table1, rmap1), (table2, rmap2), (e', c1', c2')) ->
@@ -2474,6 +2471,18 @@ Proof.
   have [hvarst2 hsubset2] := Hc' hvarst1'.
   do 2!split=> //.
   by clear -hsubset1 hsubset2; SvD.fsetdec.
+Qed.
+
+Local Lemma Wfor fi c: Pc c -> Pi_r (Cfor fi c).
+Proof.
+  case: fi => [???? //|e] Hc table1 rmap1 table2 rmap2 ii c2 /=.
+  t_xrbindP=> e' _ -[[{}table2 {}rmap2] [[??]?]] hloop [<- <- _].
+  apply: loop2_invariant hloop.
+  clear -Hc.
+  move=> table rmap table1 rmap1 table2 rmap2 e'' c1' c2'.
+  t_xrbindP=> -[[table2' rmap2'] ?] /Hc{}Hc [<- <- <- <- _ _ _] hvarst1.
+  have [hvarst2 hsubset2] := Hc hvarst1.
+  by do 2!split.
 Qed.
 
 Local Lemma Wcall xs f es: Pi_r (Ccall xs f es).
@@ -2922,6 +2931,40 @@ Proof.
   right.
   case: hdef3 => // -[-> ->] vme.
   by apply wfr_STATUS_merge.
+Qed.
+
+(* When the first component of the result of [check_c2] is its input (this is
+   the case of [repeat] loops), the result of [loop2] is the last candidate. *)
+Lemma loop2P_repeat ii check_c2 n table rmap table' rmap' e' c1' c2' :
+  (forall table rmap table1 rmap1 table2 rmap2 e' c1' c2',
+    check_c2 table rmap =
+      ok ((table1, rmap1), (table2, rmap2), (e', c1', c2')) ->
+    wf_table_vars table rmap ->
+    (wf_table_vars table1 rmap1 /\ Sv.Subset table.(vars) table1.(vars)) /\
+    (wf_table_vars table2 rmap2 /\ Sv.Subset table.(vars) table2.(vars))) ->
+  (forall table rmap table1 rmap1 table2 rmap2 e' c1' c2',
+    check_c2 table rmap =
+      ok ((table1, rmap1), (table2, rmap2), (e', c1', c2')) ->
+    table1 = table /\ rmap1 = rmap) ->
+  loop2 ii check_c2 n table rmap = ok (table', rmap', (e', c1', c2')) ->
+  wf_table_vars table rmap ->
+  exists table2 rmap2, [/\
+    incl_table table' table,
+    wf_table_vars table' rmap' /\ Sv.Subset table.(vars) table'.(vars),
+    Incl rmap' rmap,
+    rmap' = rmap /\ table' = table \/
+      (forall vme, wft_DEF table'.(vars) vme -> wfr_STATUS rmap' vme),
+    check_c2 table' rmap' =
+      ok ((table', rmap'), (table2, rmap2), (e', c1', c2')),
+    incl_table table' table2 &
+    incl rmap' rmap2].
+Proof.
+  move=> hcheck_c2 hfirst hloop hvarst.
+  have [table1 [rmap1 [table2 [rmap2 [h1 h2 h3 h4 h5 h6 h7]]]]] :=
+    loop2P hcheck_c2 hloop hvarst.
+  have [? ?] := hfirst _ _ _ _ _ _ _ _ _ h5.
+  subst table' rmap'.
+  by exists table2, rmap2.
 Qed.
 
 Lemma sao_frame_size_ge0 sao :
@@ -3722,6 +3765,74 @@ Proof using P'_globs hshparams hsaparams is_move_opP Halloc_fd hwf_pmap hwf_Slot
       + by apply incl_table_merge_table_r.
       by apply/incl_Incl/incl_merge_r.
     by apply: ihc2.
+
+  (* For *)
+  + move=> [???? //|e] c ihc ii table1 rmap1 table3 rmap3 vme c_ /=.
+    t_xrbindP=> e' he' -[[{}table3 {}rmap3] [[e'' c1'] c2']] hloop
+      -[<- <- <-] {c_} hvarst1.
+    set check_c2 := (X in loop2 _ X _ _ _) in hloop.
+    have hcheck_c2:
+     (forall table rmap table1 rmap1 table2 rmap2 e' c1' c2',
+      check_c2 table rmap =
+        ok ((table1, rmap1), (table2, rmap2), (e', c1', c2')) ->
+      wf_table_vars table rmap ->
+      (wf_table_vars table1 rmap1 /\ Sv.Subset table.(vars) table1.(vars)) /\
+      (wf_table_vars table2 rmap2 /\ Sv.Subset table.(vars) table2.(vars))).
+    + clear.
+      move=> table rmap table1 rmap1 table2 rmap2 e'' c1' c2'.
+      rewrite /check_c2.
+      t_xrbindP=> -[[table2' rmap2'] ?] hc [<- <- <- <- _ _ _] hvarst.
+      have [hvarst2 hsubset2] := alloc_is_invariant hc hvarst.
+      by do 2!split.
+    have hfirst:
+     (forall table rmap table1 rmap1 table2 rmap2 e' c1' c2',
+      check_c2 table rmap =
+        ok ((table1, rmap1), (table2, rmap2), (e', c1', c2')) ->
+      table1 = table /\ rmap1 = rmap).
+    + clear.
+      move=> table rmap table1 rmap1 table2 rmap2 e'' c1' c2'.
+      rewrite /check_c2.
+      t_xrbindP=> -[[??]?] _ [<- <- _ _ _ _ _].
+      by split.
+    have [table2 [rmap2
+      [hinclt2 [hvarst2 hsubset2] hinclr2 hdef2 hc2 hinclt4 hinclr4]]] :=
+      loop2P_repeat hcheck_c2 hfirst hloop hvarst1.
+    move: hc2; rewrite /check_c2.
+    t_xrbindP=> -[[table2' rmap2'] c1''] hc [?????].
+    subst table2' rmap2' e'' c1' c2'.
+    apply wkequiv_eq_pred => s1_0 s2_0 /[dup] hpre [hvs _ _ _ _].
+    have hwft1 := hvs.(vs_wf_table).
+    have [hvars2 hvarsz2 hvarss2] := hvarst2.
+    have hwft2 := wf_table_incl hinclt2 hvars2 hwft1.
+    have hwfst1 := hvs.(vs_wf_region).(wfr_status).
+    have hwfst2 : wfr_STATUS rmap3 vme.
+    + case: hdef2.
+      + by move=> [-> _].
+      by apply; apply hwft2.(wft_def).
+    apply wequiv_for_repeat.
+    + by move=> s1 s2 [-> ->]; exists vme => //; apply: st_sa_pre_incl hpre.
+    + move=> s1 s2 rn [-> ->] /=.
+      rewrite /sem_pexpr_int.
+      t_xrbindP=> z v hv hz hlt <-.
+      have htr : truncate_val (eval_atype aint) v = ok (Vint z).
+      + by rewrite /truncate_val /= hz.
+      have [v' [hv' htr']] :=
+        alloc_eP hwf_Slots.(wfsl_no_overflow) hwf_Slots.(wfsl_align)
+          hwf_pmap hvs he' hv htr.
+      move: htr'; rewrite /truncate_val /=; t_xrbindP=> z' hz' ?; subst z'.
+      by exists (ziota 0 z) => //; rewrite P'_globs hv' /= hz' /= hlt.
+    move=> s1 s2 [vme' hpre' heq].
+    have := ihc _ _ _ _ vme' _ hc hvarst2 _ _ hpre'.
+    apply xrutt_facts.xrutt_weaken => //.
+    move=> s1' s2' [vme3 hpre3 heq3].
+    have heq1 : vme =[vars table1] vme3.
+    + by apply: (eq_onT heq); apply: eq_onI heq3.
+    exists vme3 => //.
+    apply: st_sa_pre_incl (hpre3) => //; last by apply incl_Incl.
+    move=> r x.
+    case: hpre' => hvs' _ _ _ _.
+    by apply: (wf_status_eq_on _ (hvarss2 _ _)
+                 (hvs'.(vs_wf_region).(wfr_status) _ _)).
 
   (* While *)
   + move=> al c1 e ii' c2 ihc1 ihc2 ii table1 rmap1 table3 rmap3 vme c_.
