@@ -136,8 +136,9 @@ Section CHECK.
         else wloop n' (Sv.union D2 D)
       else Error (E.ii_loop_iterator ii).
 
-    (* repeat c: the body runs at least once, and the variables of [kill] are
-       killed at the end of each round *)
+    (* repeat c: the body may run any number of times, and the variables of
+       [kill] are killed before the first round and at the end of each
+       round *)
     Fixpoint rloop (kill: Sv.t) (n: nat) (D: Sv.t) :=
       if n is S n' then
         Let D1 := check_c D c1 in

@@ -176,10 +176,10 @@ Record linearization_params {asm_op : Type} {asmop : asmOp asm_op} :=
     (* Return the arguments of the linear instruction that ends a [repeat]
        loop, or [None] if the architecture has no loop that can end this way.
        The argument is the variable that holds the loop count, if any.
-       The result [Some (w, i, e)] describes an instruction that, at the end
-       of each round, sets [i] to the decremented count (the binding is
-       committed if [w]) and loops again as long as [e], evaluated with this
-       binding, is true.
+       The result [Some (w, i, e)] describes an instruction that, before each
+       round, evaluates [e] with [i] bound to the current count and loops
+       (decrementing the count) as long as [e] is true. The count after this
+       step is committed to [i] if [w].
      *)
     lip_loop_end :
       option var_i                   (* The variable holding the loop count. *)
@@ -383,13 +383,13 @@ Section EXPR.
 End EXPR.
 
 (* The count of a [repeat] loop as an expression of the linear language, and the
-   variable that holds it if there is one. The count is either a positive
+   variable that holds it if there is one. The count is either a nonnegative
    constant that fits in a pointer, or a local variable of the type of pointers
    read as an unsigned integer. *)
 Definition repeat_count (e : pexpr) : option (fexpr * option var_i) :=
   match e with
   | Pconst z =>
-    let%opt _ := oassert [&& 0 <? z & z <? wbase Uptr]%Z in
+    let%opt _ := oassert [&& 0 <=? z & z <? wbase Uptr]%Z in
     Some (fconst Uptr z, None)
   | Papp1 (Oint_of_word Unsigned ws) (Pvar {| gs := Slocal; gv := x |}) =>
     let%opt _ := oassert [&& ws == Uptr & vtype x == aword Uptr] in
@@ -890,11 +890,14 @@ Fixpoint linear_i (i:instr) (lbl:label) (lc:lcmd) :=
     | Some (cnt, ox) =>
       match lip_loop_end liparams ox with
       | Some (w, x, ec) =>
-        let L := lbl in
-        let lbl := next_lbl L in
+        let L1 := lbl in
+        let L2 := next_lbl L1 in
+        let lbl := next_lbl L2 in
         MkLI ii (Lloop_begin cnt) >;
-        MkLI ii (Llabel L) >;
-        linear_c linear_i c lbl (MkLI ii (Lloop_end w (x, ec) L) :: lc)
+        MkLI ii (Lgoto (fn, L1)) >;
+        MkLI ii (Llabel L2) >;
+        linear_c linear_i c lbl
+          (MkLI ii (Llabel L1) :: MkLI ii (Lloop_end w (x, ec) L2) :: lc)
       | None => (lbl, lc) (* absurd case *)
       end
     | None => (lbl, lc) (* absurd case *)

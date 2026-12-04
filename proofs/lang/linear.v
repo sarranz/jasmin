@@ -24,13 +24,14 @@ Variant linstr_r :=
   | LstoreLabel : var -> label -> linstr_r
   | Lcond  : fexpr -> label -> linstr_r
   | Lloop_begin : fexpr -> linstr_r
-     (* Lloop_begin e: pushes the count e (a word of pointer size) on the loop
-        stack; it is always followed by the label that Lloop_end jumps to *)
+     (* Lloop_begin e: pushes the count e (a word of pointer size, possibly
+        zero) on the loop stack *)
   | Lloop_end : bool -> var_i * fexpr -> label -> linstr_r
-     (* Lloop_end w (i, e) lbl: pops the count k and sets i to k - 1 (the
-        binding is committed if w); if e holds, the new count is pushed back
-        and the execution continues at lbl, otherwise it continues after the
-        instruction *)
+     (* Lloop_end w (i, e) lbl: pops the count k and evaluates e with i bound
+        to k; if e holds, the new count k - 1 is pushed back and the
+        execution continues at lbl, otherwise k is not pushed back and the
+        execution continues after the instruction.  The new count is
+        committed to i if w *)
 .
 
 Record linstr : Type := MkLI { li_ii : instr_info; li_i : linstr_r }.

@@ -57,6 +57,7 @@ Record stack_zeroization_params {asm_op : Type} {asmop : asmOp asm_op} :=
       wsize ->               (* clearing step *)
       Z ->                   (* stack size to be zeroized *)
       seq var_i ->           (* results of the function *)
+      funname ->             (* name of the function *)
       cexec (lcmd * Sv.t);
         (* the command and the set of written variables in the command (except RSP) *)
         (* A command may read or save a result variable (e.g. to restore it
@@ -75,7 +76,8 @@ Context
 
 Notation stack_zeroization_cmd := (szp_cmd szparams).
 
-Definition stack_zeroization_lfd_body (rspn:Ident.ident) lfd szs ws : cexec lfundef :=
+Definition stack_zeroization_lfd_body
+  (rspn : Ident.ident) (fn : funname) lfd szs ws : cexec lfundef :=
   let lbl := next_lfd_lbl lfd in
   let ws_align := lfd_align lfd in
   let frame_size := lfd_frame_size lfd in
@@ -105,7 +107,7 @@ Definition stack_zeroization_lfd_body (rspn:Ident.ident) lfd szs ws : cexec lfun
                    pp_s ("u" ++ string_of_wsize ws_align); pp_s ")"]))
   in
   Let: (cmd, vars) :=
-    stack_zeroization_cmd szs rspn lbl ws_align ws stk_max (lfd_res lfd)
+    stack_zeroization_cmd szs rspn lbl ws_align ws stk_max (lfd_res lfd) fn
   in
   Let _ :=
     assert (~~ Sv.mem (vid rspn) vars)
@@ -129,7 +131,7 @@ Definition stack_zeroization_lfd rsp fn (lfd : lfundef) : cexec lfundef :=
   then
     if lfd_export lfd && (0 <? lfd_stk_max lfd)%Z
     then
-      stack_zeroization_lfd_body rsp lfd szs ws
+      stack_zeroization_lfd_body rsp fn lfd szs ws
     else ok lfd
   else
     ok lfd.

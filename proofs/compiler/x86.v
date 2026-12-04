@@ -41,7 +41,7 @@ Definition x86_eval_cond (get : rflag -> result error bool) (c : condt) :=
       Let of_ := get OF in ok (~~ zf && (sf == of_))
   end.
 
-(* The loop goes on while RCX, which has just received the decremented count,
+(* The loop goes on while RCX, which holds the count before the decrement,
    is nonzero. *)
 Definition x86_eval_loop_cond
   (regs : register -> word x86_reg_size) (get : rflag -> result error bool)

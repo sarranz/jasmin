@@ -419,15 +419,20 @@ and type asm_op = X86_instr_decl.x86_op
       [Instr(name, (pp_asm_args (pp_full_args pp)))]
 
   (* The only loop of the architecture is the repetition of a string
-     instruction by RCX, which is printed as a single [rep] instruction. *)
+     instruction by RCX, which is printed as a single [rep] instruction. The
+     loop is entered by a jump to its end:
+       BEGINLOOP RCX; JMP l1; l2: STOS; l1: ENDLOOP l2 *)
   let pp_window _name instrs =
     match instrs with
     | { asmi_i = BEGINLOOP count; asmi_ii = ii; _ } :: instrs' ->
       begin match count, instrs' with
       | LCReg RCX,
-        { asmi_i = LABEL (Label.InternalLabel, _); _ } ::
+        { asmi_i = JMP (_, l1); _ } ::
+        { asmi_i = LABEL (Label.InternalLabel, l2); _ } ::
         { asmi_i = AsmOp ((X86_instr_decl.STOS _ as op), args); _ } ::
-        { asmi_i = ENDLOOP _; _ } :: rest ->
+        { asmi_i = LABEL (Label.InternalLabel, l1'); _ } ::
+        { asmi_i = ENDLOOP (_, l2'); _ } :: rest
+        when l1 = l1' && l2 = l2' ->
         let id =
           instr_desc X86_decl.x86_decl X86_instr_decl.x86_op_decl (None, op)
         in

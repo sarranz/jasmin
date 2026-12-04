@@ -123,7 +123,8 @@ Definition stack_zeroization_cmd
   (lbl : label)
   (ws_align ws : wsize)
   (stk_max : Z)
-  (_ : seq var_i) :
+  (_ : seq var_i)
+  (_ : funname) :
   cexec (lcmd * Sv.t) :=
   let err msg :=
     {|
