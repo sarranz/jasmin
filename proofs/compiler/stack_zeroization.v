@@ -56,8 +56,11 @@ Record stack_zeroization_params {asm_op : Type} {asmop : asmOp asm_op} :=
       wsize ->               (* stack alignment *)
       wsize ->               (* clearing step *)
       Z ->                   (* stack size to be zeroized *)
+      seq var_i ->           (* results of the function *)
       cexec (lcmd * Sv.t);
         (* the command and the set of written variables in the command (except RSP) *)
+        (* A command may read or save a result variable (e.g. to restore it
+           afterwards), but it must not report it as written. *)
   }.
 
 
@@ -101,7 +104,9 @@ Definition stack_zeroization_lfd_body (rspn:Ident.ident) lfd szs ws : cexec lfun
                    pp_s ") should divide the alignment of the stack (";
                    pp_s ("u" ++ string_of_wsize ws_align); pp_s ")"]))
   in
-  Let: (cmd, vars) := stack_zeroization_cmd szs rspn lbl ws_align ws stk_max in
+  Let: (cmd, vars) :=
+    stack_zeroization_cmd szs rspn lbl ws_align ws stk_max (lfd_res lfd)
+  in
   Let _ :=
     assert (~~ Sv.mem (vid rspn) vars)
            (E.error

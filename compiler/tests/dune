@@ -40,7 +40,8 @@
 (cram
   (applies_to stack-zero-hwloop)
   (deps
-    success/x86-64/stack_zero_hwloop.jazz))
+    success/x86-64/stack_zero_hwloop.jazz
+    success/x86-64/stack_zero_hwloop_results.jazz))
 
 (cram
   (applies_to repeat-frontend)

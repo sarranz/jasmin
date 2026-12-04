@@ -31,9 +31,24 @@ Context
   {ep : EstateParams syscall_state}
   {spp : SemPexprParams}
   {sip : SemInstrParams asm_op syscall_state}
-  {ovm_i : one_varmap_info} {vinfo : veneer_info}.
+  {ovm_i : one_varmap_info} {vinfo : veneer_info}
+  {hwli : hw_loop_info}.
 
-Definition sz_cmd_spec rspn lbl ws_align ws stk_max cmd vars : Prop :=
+(* The hardware loops of the command need room in the stack of loops. *)
+Definition sz_loops_room (lps : seq pointer) (cmd : lcmd) : Prop :=
+  (0 < lcmd_loop_depth cmd)%Z ->
+  exists2 n,
+    hwloop_size = Some n &
+    (Z.of_nat (size lps) + lcmd_loop_depth cmd <= Z.of_nat n)%Z.
+
+Definition sz_lfd_room (lps : seq pointer) (lfd : lfundef) : Prop :=
+  (0 < lfd_max_loop_depth lfd)%Z ->
+  exists2 n,
+    hwloop_size = Some n &
+    (Z.of_nat (size lps) + lfd_max_loop_depth lfd <= Z.of_nat n)%Z.
+
+Definition sz_cmd_spec
+  rspn lbl ws_align ws stk_max (res : seq var_i) cmd vars : Prop :=
   ~ Sv.In (vid rspn) vars ->
   (0 < stk_max)%Z ->
   is_align stk_max ws ->
@@ -44,6 +59,7 @@ Definition sz_cmd_spec rspn lbl ws_align ws stk_max cmd vars : Prop :=
   forall ls ptr,
   lfn ls = fn ->
   lpc ls = size lc ->
+  sz_loops_room (lloops ls) cmd ->
   (stk_max <= wunsigned (align_word ws_align ptr))%Z ->
   (lvm ls).[vid rspn] = Vword ptr ->
   let top := (align_word ws_align ptr - wrepr Uptr stk_max)%R in
@@ -59,14 +75,15 @@ Definition sz_cmd_spec rspn lbl ws_align ws stk_max cmd vars : Prop :=
 
 Record h_stack_zeroization_params (szp : stack_zeroization_params) :=
   {
-    hszp_cmd_no_ext_lbl : forall szs rspn lbl ws_align ws stk_max cmd vars,
-      szp.(szp_cmd) szs rspn lbl ws_align ws stk_max = ok (cmd, vars) ->
-      label_in_lcmd cmd = [::];
+    hszp_cmd_no_ext_lbl :
+      forall szs rspn lbl ws_align ws stk_max res cmd vars,
+        szp.(szp_cmd) szs rspn lbl ws_align ws stk_max res = ok (cmd, vars) ->
+        label_in_lcmd cmd = [::];
 
     hszp_cmdP :
-      forall szs rspn lbl ws_align ws stk_max cmd vars,
-        szp.(szp_cmd) szs rspn lbl ws_align ws stk_max = ok (cmd, vars) ->
-        sz_cmd_spec rspn lbl ws_align ws stk_max cmd vars;
+      forall szs rspn lbl ws_align ws stk_max res cmd vars,
+        szp.(szp_cmd) szs rspn lbl ws_align ws stk_max res = ok (cmd, vars) ->
+        sz_cmd_spec rspn lbl ws_align ws stk_max res cmd vars;
   }.
 
 Section STACK_ZEROIZATION.
@@ -263,8 +280,14 @@ Proof using hszparams.
     t_xrbindP=> e w v -> /= -> /= r ->.
     exact: eval_jumpP.
   + move=> v lbl. by rewrite (label_in_lprogP hzerolp).
-  t_xrbindP=> e lbl b v -> /= -> /=.
-  case: b => //.
+  + t_xrbindP=> e lbl b v -> /= -> /=.
+    case: b => //.
+    case hlfd: get_fundef => [lfd|//] /=.
+    have [lfd' hzero ->] /= := stack_zeroization_lprog_get_fundef hzerolp hlfd.
+    by t_xrbindP=> pc /(find_labelP hzero) -> /= ->.
+  move=> w [x e] l; t_xrbindP=> _ -> [k ks] -> /=; t_xrbindP=> vm' -> /=.
+  move=> c y -> /= -> /=.
+  case: c => //.
   case hlfd: get_fundef => [lfd|//] /=.
   have [lfd' hzero ->] /= := stack_zeroization_lprog_get_fundef hzerolp hlfd.
   by t_xrbindP=> pc /(find_labelP hzero) -> /= ->.
@@ -342,9 +365,17 @@ Proof.
   + by move=> *; apply: (eval_jump_in_bound hget); eauto.
   + by move=> *; apply: (eval_jump_in_bound hget); eauto.
   + by move=> *; subst s' => /=; move: hget; rewrite /= hget1 => -[<-].
-  move=> ?? [].
+  + move=> ?? [].
+    + by move=> *; apply: (eval_jump_in_bound hget); eauto.
+    by move=> > _ _ [?]; subst s' => /=; move: hget; rewrite /= hget1 => -[<-].
+  + by move=> *; subst s' => /=; move: hget; rewrite /= hget1 => -[<-].
+Opaque eval_jump.
+  move=> w [x e] l; t_xrbindP=> _ _ [k ks] _ /=; t_xrbindP=> vm' _ c y _ _.
+  case: c.
   + by move=> *; apply: (eval_jump_in_bound hget); eauto.
-  by move=> > _ _ [?]; subst s' => /=; move: hget; rewrite /= hget1 => -[<-].
+  case: w.
+  all: by move=> [?]; subst s' => /=; move: hget; rewrite /= hget1 => -[<-].
+Transparent eval_jump.
 Qed.
 
 Section ITREE.
@@ -356,10 +387,11 @@ Section EXPORT.
 Context (lp lp' : lprog)
         (pp' : stack_zeroization_lprog lp = ok lp')
         (fn : funname)
-        (lfd : lfundef)
+        (lfd lfd' : lfundef)
         (cmd : lcmd)
         (hget : get_fundef (lp_funcs lp) fn = Some lfd)
-        (hget' : get_fundef (lp_funcs lp') fn = Some (map_lfundef (cat^~ cmd) lfd))
+        (hget' : get_fundef (lp_funcs lp') fn = Some lfd')
+        (hbody' : lfd_body lfd' = lfd_body lfd ++ cmd)
         (hexp : lfd_export lfd).
 
 Let pre s1 s2 :=
@@ -370,13 +402,13 @@ Let post s1 s2 :=
 
 Lemma istack_zeroization_lprog_lsem :
   wkequiv pre (ilsem lp (endpc lp fn)) (ilsem lp' (fun s => endpc lp fn s && endpc lp' fn s)) post.
-Proof using hszparams pp' hget hget'.
+Proof using hszparams pp' hget hget' hbody'.
   apply wkequiv_iter.
   rewrite /while_body => s _ [<-] hpre.
   case: ifPn => hpc /=; last first.
   + by apply xrutt.xrutt_Ret; constructor; split => //; apply /negP.
   have -> : endpc lp' fn s.
-  + move: hpc; rewrite /endpc hget hget' /= size_cat; case: eqP => //.
+  + move: hpc; rewrite /endpc hget hget' /= hbody' size_cat; case: eqP => //.
     move=> h; have := hpre (sym_eq h).
     rewrite leq_eqVlt => /orP [->// | ] hlt _; apply /eqP => heq.
     by have := lt_nm_n (size (lfd_body lfd)) (size cmd); rewrite -heq hlt.
@@ -391,27 +423,30 @@ Qed.
 
 End EXPORT.
 
-Lemma istack_zeroization_lprogP_aux lp lp' fn lfd ptr :
+Lemma istack_zeroization_lprogP_aux lp lp' fn lfd ptr lps :
   Sv.In (vid (lp_rsp lp)) callee_saved ->
   stack_zeroization_lprog lp = ok lp' ->
   get_fundef lp.(lp_funcs) fn = Some lfd ->
+  (forall lfd',
+    get_fundef lp'.(lp_funcs) fn = Some lfd' ->
+    sz_lfd_room lps lfd') ->
   (lfd.(lfd_stk_max) + wsize_size lfd.(lfd_align) - 1 <= wunsigned ptr)%Z ->
   let bottom := (align_word lfd.(lfd_align) ptr - wrepr _ lfd.(lfd_stk_max))%R in
   wkequiv
     (fun s1 s2 => [/\ s1 = s2, valid_between (emem s1) bottom (lfd_stk_max lfd) &
                       (evm s1).[vid (lp_rsp lp)] = @Vword Uptr ptr])
-    (ilsem_exportcall lp fn)
-    (ilsem_exportcall lp' fn)
+    (fun s => ilsem_exportcall lp fn s lps)
+    (fun s => ilsem_exportcall lp' fn s lps)
     (fun s1 s2 =>
       [/\ escs s1 = escs s2
         , (evm s1) =[sv_of_list v_var lfd.(lfd_res)] (evm s2)
         & match_mem_zero_export (emem s1) (emem s2) bottom lfd.(lfd_stk_max) (szs_of_fn fn)]).
 Proof using hszparams.
-  move=> hin hzerolp hlfd enough_stk bottom s _ [<-] hvalid hrsp.
+  move=> hin hzerolp hlfd hroom enough_stk bottom s _ [<-] hvalid hrsp.
   rewrite /ilsem_exportcall hlfd /=.
   have [lfd' hzero hlfd'] := stack_zeroization_lprog_get_fundef hzerolp hlfd.
   rewrite hlfd' /= 2!bind_ret_l.
-  set s1 := (ls_export_initial (escs s) (emem s) (evm s) fn).
+  set s1 := (ls_export_initial (escs s) (emem s) (evm s) lps fn).
   have hpre1: s1 = s1 /\ (lfn s1 = fn -> lpc s1 <= size (lfd_body lfd)) by split.
   have []: (lfd = lfd' /\ if szs_of_fn fn is Some _ then ~(lfd_export lfd /\ (0 <? lfd_stk_max lfd)%Z) else True) \/
          exists szs ws,
@@ -426,17 +461,17 @@ Proof using hszparams.
   + move=> [? hszs]; subst lfd'. apply xrutt_facts.xrutt_bind with (fun _ _ => lfd_export lfd).
     + by apply xrutt_iresult; t_xrbindP => ->; exists tt.
     move=> _ _ hexport; apply xrutt_facts.xrutt_bind with eq.
-    + have /(_ [::]):= istack_zeroization_lprog_lsem hzerolp hlfd _ hpre1.
+    + have h := istack_zeroization_lprog_lsem hzerolp hlfd hlfd' (cmd := [::]).
+      have {}h := h (esym (cats0 _)) s1 s1 hpre1.
       have heq : (fun s0 : lstate => endpc lp fn s0 && endpc lp' fn s0) =1 endpc lp' fn.
       + move=> s2 /=; rewrite /endpc hlfd hlfd'.
         by have /= -> := orKb _ false.
-      rewrite (eq_ilsem lp' s1 heq).
-      have h : get_fundef (lp_funcs lp') fn = Some (map_lfundef (cat^~ [::]) lfd).
-      + by rewrite hlfd'; case: (lfd) => > /=; rewrite /map_lfundef /= cats0.
-      move=> /(_ h).
-      by apply xrutt_facts.xrutt_weaken => // ?? [].
+      rewrite (eq_ilsem lp' s1 heq) in h.
+      by apply: xrutt_facts.xrutt_weaken h => // ?? [].
     move=> r _ <-.
     apply xrutt_facts.xrutt_bind with eq.
+    + by apply xrutt_iresult => ? ->; eauto.
+    move=> _ _ _; apply xrutt_facts.xrutt_bind with eq.
     + by apply xrutt_iresult => ? ->; eauto.
     move=> _ _ _; apply xrutt.xrutt_Ret; split => //.
     rewrite /match_mem_zero_export.
@@ -454,7 +489,7 @@ Proof using hszparams.
   rewrite bind_bind.
   apply xrutt_facts.xrutt_bind with (fun s1' s2' =>
     [/\ s1' = s2', mem_equiv (lmem s1) (lmem s1') & ~ endpc lp fn s1']).
-  + have h1 := istack_zeroization_lprog_lsem hzerolp hlfd hlfd' hpre1.
+  + have h1 := istack_zeroization_lprog_lsem hzerolp hlfd hlfd' erefl hpre1.
     have hpreh : mem_equiv (lmem s1) (lmem s1) by done.
     have h2 := [elaborate ilsem_mem_equiv lp (endpc lp fn) hpreh].
     have := core_logics.lutt_xrutt_trans_l h2 h1.
@@ -479,13 +514,22 @@ Proof using hszparams.
   case: allP => hall; last first.
   + rewrite /iresult /= bind_throw; apply xrutt.xrutt_CutL => //.
     by rewrite /core_logics.errcutoff /is_error /subevent /resum /fromErr mid12.
+  case: eqP => hl; last first.
+  + rewrite /iresult /= bind_ret_l bind_throw; apply xrutt.xrutt_CutL => //.
+    by rewrite /core_logics.errcutoff /is_error /subevent /resum /fromErr mid12.
   have {}hrsp: (lvm s2).[vid (lp_rsp lp)] = Vword ptr.
   + have <- // : (evm s).[vid (lp_rsp lp)] = (lvm s2).[vid (lp_rsp lp)].
     by apply /value_eqb_eq/hall/Sv_elemsP.
+  have hroom2 : sz_loops_room (lloops s2) cmd.
+  + move=> hpos; rewrite hl.
+    have hr: (0 < Z.max (lfd_max_loop_depth lfd) (lcmd_loop_depth cmd))%Z.
+    + by Lia.lia.
+    have [n hn hle'] := hroom _ hlfd' hr.
+    by exists n => //; move: hle' => /=; Lia.lia.
   have [m'' [vm'' [hsem' heqvm' hvalid'' {}hzero huntouched]]] :=
     hszp_cmdP
       hszparams hcmd rsp_nin hlt halign2 hle (next_lfd_lblP (lfd := lfd)) hlin
-      (ls := s2) erefl (sym_eq hsz) enough_stk' hrsp hvalid'.
+      (ls := s2) erefl (sym_eq hsz) hroom2 enough_stk' hrsp hvalid'.
   have /= := [elaborate lsem_n_ilsem hsem'].
   rewrite /ilsem => ->.
   rewrite unfold_while /endpc /= eqxx hlfd' /= size_cat eqxx /= !bind_ret_l /=.
@@ -495,7 +539,8 @@ Proof using hszparams.
     apply heqvm'.
     have [/disjointP hd _] := disjoint_union (disjoint_sym hdisj).
     by apply/hd/Sv_elemsP.
-  rewrite bind_ret_l; apply xrutt.xrutt_Ret; split => //=.
+  rewrite bind_ret_l hl eqxx /= bind_ret_l.
+  apply xrutt.xrutt_Ret; split => //=.
   apply (eq_ex_disjoint_eq_on heqvm').
   by have [_ /disjoint_sym ?] := disjoint_union (disjoint_sym hdisj).
 Qed.
@@ -520,18 +565,22 @@ Definition sz_post lp fn lfd (s1 s2 s1' s2' : estate) :=
       & match_mem_zero_export (emem s1') (emem s2') bottom lfd.(lfd_stk_max) (szs_of_fn fn)
     ].
 
-Lemma istack_zeroization_lprogP lp lp' fn lfd :
+Lemma istack_zeroization_lprogP lp lp' fn lfd lps :
   Sv.In (vid (lp_rsp lp)) callee_saved ->
   stack_zeroization_lprog lp = ok lp' ->
   get_fundef lp.(lp_funcs) fn = Some lfd ->
+  (forall lfd',
+    get_fundef lp'.(lp_funcs) fn = Some lfd' ->
+    sz_lfd_room lps lfd') ->
   wkequiv_io
     (sz_pre lp lfd)
-    (ilsem_exportcall lp fn)
-    (ilsem_exportcall lp' fn)
+    (fun s => ilsem_exportcall lp fn s lps)
+    (fun s => ilsem_exportcall lp' fn s lps)
     (sz_post lp fn lfd).
 Proof using hszparams.
-  move=> hin hzerolp hlfd s1 _ [ptr [hrsp <- enough_stk hvalid]].
-  have := istack_zeroization_lprogP_aux hin hzerolp hlfd enough_stk (And3 erefl hvalid hrsp).
+  move=> hin hzerolp hlfd hroom s1 _ [ptr [hrsp <- enough_stk hvalid]].
+  have := istack_zeroization_lprogP_aux
+    hin hzerolp hlfd hroom enough_stk (And3 erefl hvalid hrsp).
   apply: xrutt_facts.xrutt_weaken => // o1 o2 [hscs hvm hmatch]; exists ptr; split => //.
 Qed.
 
