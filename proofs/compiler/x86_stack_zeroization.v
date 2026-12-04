@@ -3,6 +3,7 @@ Require Import
   fexpr
   label
   linear
+  linear_util
   stack_zero_strategy
   arch_decl
   arch_extra
@@ -258,7 +259,15 @@ Definition hwloop_saves_rax (res : seq var_i) : bool :=
   Sv.mem (v_var acci) (sv_of_list v_var res).
 
 Definition hwloop_cmd
-  (lbl : label) ws_align ws (stk_max : Z) (res : seq var_i) : lcmd :=
+  (fn : funname)
+  (lbl : label)
+  ws_align
+  ws
+  (stk_max : Z)
+  (res : seq var_i) :
+  lcmd :=
+  let l1 := lbl in
+  let l2 := next_lbl l1 in
   (* tmp = rsp; *)
   let i0 := Lopn [:: LLvar tmpi ] (Ox86 (MOV U64)) [:: rvar rspi ] in
 
@@ -297,32 +306,38 @@ Definition hwloop_cmd
 
   (* loop cnt { *)
   let i7 := Lloop_begin (Fvar cnti) in
-  let i8 := Llabel InternalLabel lbl in
+
+  (* the loop is entered by a jump to its end, as the loops of the
+     linearization are: goto l1; l2: *)
+  let i8 := Lgoto (fn, l1) in
+  let i9 := Llabel InternalLabel l2 in
 
   (* (ws)[off], off = #STOS_ws(rax, off); *)
-  let i9 :=
+  let i10 :=
     Lopn
       [:: Store Aligned ws (Fvar offi); LLvar offi ]
       (Ox86 (STOS ws))
       [:: rvar acci; rvar offi ]
   in
 
-  (* } *)
-  let i10 := Lloop_end true (cnti, fnonzero Uptr cnti) lbl in
+  (* l1: } *)
+  let i11 := Llabel InternalLabel l1 in
+  let i12 := Lloop_end true (cnti, fnonzero Uptr cnti) l2 in
 
   (* rax = sav; (only if [rax] is a result) *)
-  let i11 := Lopn [:: LLvar acci ] (Ox86 (MOV U64)) [:: rvar savi ] in
+  let i13 := Lopn [:: LLvar acci ] (Ox86 (MOV U64)) [:: rvar savi ] in
 
   (* rsp = tmp *)
-  let i12 := Lopn [:: LLvar rspi ] (Ox86 (MOV U64)) [:: rvar tmpi ] in
+  let i14 := Lopn [:: LLvar rspi ] (Ox86 (MOV U64)) [:: rvar tmpi ] in
 
   let save := if hwloop_saves_rax res then [:: i1 ] else [::] in
-  let restore := if hwloop_saves_rax res then [:: i11 ] else [::] in
+  let restore := if hwloop_saves_rax res then [:: i13 ] else [::] in
 
   map
     (MkLI dummy_instr_info)
-    ([:: i0 ] ++ save ++ [:: i2; i3; i4; i5; i6; i7; i8; i9; i10 ]
-      ++ restore ++ [:: i12 ]).
+    ([:: i0 ] ++ save
+      ++ [:: i2; i3; i4; i5; i6; i7; i8; i9; i10; i11; i12 ]
+      ++ restore ++ [:: i14 ]).
 
 (* If [rax] is a result of the function, it is saved in [sav] and restored, so
    it is not written ([sav] is). Otherwise it is clobbered and [sav] is not
@@ -340,7 +355,7 @@ Definition x86_stack_zero_unrolled ws_align ws stk_max :=
     (unrolled_large_cmd ws_align ws stk_max, unrolled_large_vars).
 
 (* There is no vector form of [stos]. *)
-Definition x86_stack_zero_hwloop lbl ws_align ws stk_max res :
+Definition x86_stack_zero_hwloop fn lbl ws_align ws stk_max res :
   cexec (lcmd * Sv.t) :=
   let msg :=
     "The clear step of the hwloop strategy must be at most u64"%string
@@ -357,7 +372,7 @@ Definition x86_stack_zero_hwloop lbl ws_align ws stk_max res :
     |}
   in
   Let _ := assert (ws <= U64)%CMP err in
-  ok (hwloop_cmd lbl ws_align ws stk_max res, hwloop_vars res).
+  ok (hwloop_cmd fn lbl ws_align ws stk_max res, hwloop_vars res).
 
 End RSP.
 
@@ -368,13 +383,14 @@ Definition x86_stack_zero_cmd
   ws_align
   ws
   (stk_max : Z)
-  (res : seq var_i) :
+  (res : seq var_i)
+  (fn : funname) :
   cexec (lcmd * Sv.t) :=
   match szs with
   | SZSloop => ok (x86_stack_zero_loop rspn lbl ws_align ws stk_max)
   | SZSloopSCT => ok (x86_stack_zero_loopSCT rspn lbl ws_align ws stk_max)
   | SZSunrolled => ok (x86_stack_zero_unrolled rspn ws_align ws stk_max)
-  | SZShwloop => x86_stack_zero_hwloop rspn lbl ws_align ws stk_max res
+  | SZShwloop => x86_stack_zero_hwloop rspn fn lbl ws_align ws stk_max res
   end.
 
 End STACK_ZEROIZATION.

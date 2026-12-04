@@ -115,8 +115,8 @@ Definition x86_lload (ws: wsize) (xd xs: var_i) (ofs : Z) :=
   x86_lassign (LLvar xd) ws (Load Aligned ws (faddv Uptr xs (fconst Uptr ofs))).
 
 (* A [repeat] loop is a [rep]-prefixed string instruction: its count lives in
-   RCX, which receives the decremented count at the end of each round, and it
-   loops while RCX is not zero. *)
+   RCX, which is tested before each round and receives the decremented count
+   when the loop goes on, and it loops while RCX is not zero. *)
 Definition x86_loop_end (ox : option var_i) : option (bool * var_i * fexpr) :=
   let%opt x := ox in
   Some (true, x, fnonzero Uptr x).

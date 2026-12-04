@@ -203,14 +203,15 @@ Definition eval_instr (i : linstr) (s1: lstate) : exec lstate :=
   | Lloop_begin e =>
     Let k := sem_fexpr s1.(lvm) e >>= to_pointer in
     Let n := o2r ErrSemUndef hwloop_size in
-    Let _ := assert [&& size s1.(lloops) < n & k != 0%R] ErrLoop in
+    Let _ := assert (size s1.(lloops) < n) ErrLoop in
     ok (lnext_pc (lset_loops s1 (k :: s1.(lloops))))
   | Lloop_end w (i, e) lbl =>
     Let _ := o2r ErrSemUndef hwloop_size in
     Let: (k, ks) := uncons ErrLoop s1.(lloops) in
-    let k' := (k - 1)%R in
+    Let vmk := set_var s1.(lvm) i (Vword k) in
+    Let b := sem_fexpr vmk e >>= to_bool in
+    let k' := if b then (k - 1)%R else k in
     Let vm' := set_var s1.(lvm) i (Vword k') in
-    Let b := sem_fexpr vm' e >>= to_bool in
     let s2 := if w then lset_vm s1 vm' else s1 in
     if b then eval_jump (s1.(lfn), lbl) (lset_loops s2 (k' :: ks))
     else ok (lnext_pc (lset_loops s2 ks))

@@ -169,8 +169,8 @@ Definition sem_pexpr_int (s : estate) (e : pexpr) : exec Z :=
   sem_pexpr s e >>= to_int.
 
 (* The values taken by the successive iterations of a [for] instruction. A
-   [repeat] must run at least once; its values are only used to count the
-   iterations. *)
+   [repeat] with a count that is not positive runs no round; its values are
+   only used to count the iterations. *)
 Definition sem_fi (s : estate) (fi : for_iteration) : exec (seq Z) :=
   match fi with
   | FIrange _ d lo hi =>
@@ -179,7 +179,6 @@ Definition sem_fi (s : estate) (fi : for_iteration) : exec (seq Z) :=
     ok (wrange d vlo vhi)
   | FIrepeat e =>
     Let z := sem_pexpr_int s e in
-    Let _ := assert (0 <? z) ErrSemUndef in
     ok (ziota 0 z)
   end.
 

@@ -552,19 +552,21 @@ Definition eval_BEGINLOOP (c : loop_count) (s : asm_state) : exec asm_state :=
     end
   in
   Let depth := o2r ErrSemUndef ad_loop_depth in
-  Let _ := assert [&& size s.(asm_loops) < depth & n != 0%R] ErrLoop in
+  Let _ := assert (size s.(asm_loops) < depth) ErrLoop in
   ok (st_update_next (mem_write_loops s.(asm_m) (n :: s.(asm_loops))) s).
 
 Definition eval_ENDLOOP
   (c : loop_cond_t) (lbl : label) (s : asm_state) : exec asm_state :=
   Let _ := o2r ErrSemUndef ad_loop_depth in
   Let: (k, ks) := uncons ErrLoop s.(asm_loops) in
-  let k' := (k - 1)%R in
-  let m :=
-    if loop_cond_commit c is Some r then mem_write_reg MSB_CLEAR r k' s.(asm_m)
+  let commit (n : word Uptr) :=
+    if loop_cond_commit c is Some r then mem_write_reg MSB_CLEAR r n s.(asm_m)
     else s.(asm_m)
   in
-  Let b := eval_loop_cond m.(asm_reg) (st_get_rflag m) k' c in
+  let mk := commit k in
+  Let b := eval_loop_cond mk.(asm_reg) (st_get_rflag mk) k c in
+  let k' := if b then (k - 1)%R else k in
+  let m := commit k' in
   if b then
     Let ip := find_label lbl s.(asm_c) in
     ok (st_write_ip ip.+1 (st_update_next (mem_write_loops m (k' :: ks)) s))
@@ -741,16 +743,16 @@ Lemma eval_ENDLOOP_invariant c lbl s s' :
   s ≡ s'.
 Proof.
   rewrite /eval_ENDLOOP; t_xrbindP => _ _ /= -[k ks] _ /=.
-  set m := if loop_cond_commit c is Some r then _ else _.
-  have hm : m ≡ s.
-  + by rewrite /m; case: loop_cond_commit => [r|] //.
+  have hm (n : word reg_size) :
+    (if loop_cond_commit c is Some r
+     then mem_write_reg MSB_CLEAR r n s.(asm_m)
+     else s.(asm_m)) ≡ s.(asm_m).
+  + by case: loop_cond_commit => [r|] //.
   t_xrbindP => b _; case: b => [|] /=.
   + t_xrbindP => ip _ <- /=.
-    transitivity m; symmetry; first exact: hm.
-    exact: mem_write_loops_invariant.
+    by rewrite mem_write_loops_invariant; symmetry; apply: hm.
   move=> /ok_inj <- /=.
-  transitivity m; symmetry; first exact: hm.
-  exact: mem_write_loops_invariant.
+  by rewrite mem_write_loops_invariant; symmetry; apply: hm.
 Qed.
 
 Lemma eval_instr_invariant (i: asm_i_r) (s s': asm_state) :

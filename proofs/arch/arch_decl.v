@@ -124,7 +124,7 @@ Class arch_decl (reg regx xreg rflag cond : Type) :=
   ; loop_cond_t : Type
       (* Conditions with which a hardware loop ends. *)
   ; ad_loop_commits : bool
-      (* Whether the instruction that ends a loop writes the decremented count
+      (* Whether the instruction that ends a loop writes the updated count
          back to the register that holds it. *)
   }.
 
@@ -963,10 +963,11 @@ Class asm (reg regx xreg rflag cond asm_op: Type) :=
   ; eval_loop_cond :
       (reg_t -> word reg_size) -> (rflag_t -> exec bool) -> word reg_size ->
       loop_cond_t -> exec bool
-      (* The registers, the flags, the decremented count (also written to
-         [loop_cond_commit] beforehand) and the condition of the loop end. *)
+      (* The registers, the flags, the count before the decrement (also
+         written to [loop_cond_commit] beforehand) and the condition of the
+         loop end. *)
   ; loop_cond_commit : loop_cond_t -> option reg_t
-      (* The register that receives the decremented count, if any. *)
+      (* The register that receives the updated count, if any. *)
   }.
 
 #[global]
