@@ -14,6 +14,9 @@ The strategies are:
 - `unrolled`: a sequence of stores, without a loop;
 - `hwloop`: a hardware loop around a single store. On x86 this is a `rep stos`
   instruction. The size of the clear step must be at most `u64`. It is only
-  available on x86.
+  available on x86. The instruction uses the register `RAX` (set to zero) and
+  `RCX` (the count); `RAX` is saved in `R8` and restored afterwards only when
+  it is a result of the function, otherwise it is clobbered. Consequently,
+  a function with `RAX` and `R8` among its results is rejected.
 
 TODO

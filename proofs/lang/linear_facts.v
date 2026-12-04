@@ -42,6 +42,7 @@ Context
   {sip : SemInstrParams asm_op syscall_state}
   {ovm_i : one_varmap_info} {vinfo : veneer_info}
   {lbll: label_layout}
+  {hwli : hw_loop_info}
 .
 
 Lemma setpc_id ls :
@@ -198,10 +199,16 @@ Opaque eval_jump.
   + by move=> _ /eval_jump_mem_eq /= <-.
   + by t_xrbindP=> _ _ _ _ _ r _ /eval_jump_mem_eq <-.
   + by t_xrbindP=> _ _ _ _ _ _ <- /=.
-  t_xrbindP=> ?? b ? _ _.
-  case: b.
-  + by move=> /eval_jump_mem_eq <-.
-  by move=> [<-] /=.
+  + t_xrbindP=> ?? b ? _ _.
+    case: b.
+    + by move=> /eval_jump_mem_eq <-.
+    by move=> [<-] /=.
+  + by move=> f; t_xrbindP=> _ _ _ _ _ _ _ <- /=.
+  move=> w [i e] l; t_xrbindP=> _ _ [k ks] _ /=.
+  t_xrbindP=> vm' _ c x _ _.
+  case: c.
+  + by move=> /eval_jump_mem_eq /= <-; case: w.
+  by move=> [<-]; case: w.
 Transparent eval_jump.
 Qed.
 
@@ -450,7 +457,7 @@ Lemma sem_fopns_args_mix_ilsteps fn P Q ii lc pcs pce ls :
   pce = size P + size lc ->
   mix_ilsteps lp (pc_between fn pcs pce) ls ≈
     match sem_fopns_args (to_estate ls) lc with
-    | Ok s' => Ret (of_estate s' fn pce)
+    | Ok s' => Ret (of_estate s' (lloops ls) fn pce)
     | Error err => Exception.throw err
     end.
 Proof.

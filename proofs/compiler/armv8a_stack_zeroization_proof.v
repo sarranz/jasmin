@@ -117,7 +117,10 @@ Proof.
   by apply: sem_fopn_args_eval_instr.
 Qed.
 
-Context (lp : lprog) (fn : funname).
+Context (lp : lprog) (fn : funname) (lps : seq pointer).
+
+Let of_estate (s : estate) fn pc := linear_sem.of_estate s lps fn pc.
+
 Context (ws_align : wsize) (ws : wsize) (stk_max : Z).
 Context (lt_0_stk_max : (0 < stk_max)%Z).
 Context (halign : is_align stk_max ws).
@@ -755,8 +758,10 @@ Lemma store_zero_no_ext_lbl ii rsp ws off :
   get_label (MkLI ii (store_zero rsp ws off)) = None.
 Proof. by rewrite /store_zero; case: store_mn_of_wsize. Qed.
 
-Lemma armv8a_stack_zero_cmd_not_ext_lbl szs rspn lbl ws_align ws stk_max cmd vars :
-  stack_zeroization_cmd szs rspn lbl ws_align ws stk_max = ok (cmd, vars) ->
+Lemma armv8a_stack_zero_cmd_not_ext_lbl
+  szs rspn lbl ws_align ws stk_max res cmd vars :
+  stack_zeroization_cmd szs rspn lbl ws_align ws stk_max res
+    = ok (cmd, vars) ->
   label_in_lcmd cmd = [::].
 Proof.
   rewrite /stack_zeroization_cmd.
@@ -772,15 +777,19 @@ Proof.
     by elim: rev => [//|?? ih] /=; rewrite store_zero_no_ext_lbl.
 Qed.
 
-Lemma armv8a_stack_zero_cmdP szs rspn lbl ws_align ws stk_max cmd vars :
-  stack_zeroization_cmd szs rspn lbl ws_align ws stk_max = ok (cmd, vars) ->
-  stack_zeroization_proof.sz_cmd_spec rspn lbl ws_align ws stk_max cmd vars.
+Lemma armv8a_stack_zero_cmdP
+  szs rspn lbl ws_align ws stk_max res cmd vars :
+  stack_zeroization_cmd szs rspn lbl ws_align ws stk_max res
+    = ok (cmd, vars) ->
+  stack_zeroization_proof.sz_cmd_spec
+    rspn lbl ws_align ws stk_max res cmd vars.
 Proof.
    move=> hcmd rsp_nin lt_0_stk_max halign le_ws_ws_align lp fn lc
-    /negP hlabel hbody ls ptr hfn hpc hstack hrsp top hvalid.
+    /negP hlabel hbody ls ptr hfn hpc _ hstack hrsp top hvalid.
   have [s2 [hsem hsr]]: [elaborate
     exists s2,
-      lsem_n lp (endpc lp fn) ls (of_estate s2 fn (size lc + size cmd))
+      lsem_n lp (endpc lp fn) ls
+        (of_estate s2 (lloops ls) fn (size lc + size cmd))
       /\ state_rel_unrolled
           rspn ws_align ws stk_max ptr vars (to_estate ls) s2 0 ptr].
   + move: hcmd; rewrite /stack_zeroization_cmd.
@@ -788,13 +797,13 @@ Proof.
     case: szs => //.
     + move=> [??]; subst cmd vars.
       rewrite -(cats0 (stack_zero_loop _ _ _ _ _)) in hbody.
-      have := stack_zero_loopP
+      have := stack_zero_loopP (lloops ls)
           lt_0_stk_max halign le_ws_ws_align hstack ws_small hbody rsp_nin
           hlabel (s1 := to_estate _) hvalid hrsp.
       by rewrite -hfn -hpc of_estate_to_estate.
     move=> [??]; subst cmd vars.
     rewrite -(cats0 (stack_zero_unrolled _ _ _ _)) in hbody.
-    have := stack_zero_unrolledP
+    have := stack_zero_unrolledP (lloops ls)
         lt_0_stk_max halign le_ws_ws_align hstack ws_small hbody rsp_nin
         (s1 := to_estate _) hvalid hrsp.
     by rewrite -hfn -hpc of_estate_to_estate.

@@ -122,7 +122,8 @@ Definition stack_zeroization_cmd
   (rspn : Ident.ident)
   (lbl : label)
   (ws_align ws : wsize)
-  (stk_max : Z) :
+  (stk_max : Z)
+  (_ : seq var_i) :
   cexec (lcmd * Sv.t) :=
   let err msg :=
     {|
