@@ -96,6 +96,13 @@ let () =
       "repeat_in_for";
       "repeat_if_while";
       "repeat_call";
+      "repeat_zero_const";
+      "repeat_zero_var";
+      "repeat_zero_in_nonzero";
+      "repeat_nonzero_in_zero";
+      "repeat_inner_count_zero";
+      "repeat_one_const";
+      "repeat_one_var";
     ]
 
 let () =
@@ -109,4 +116,7 @@ let () =
       "rep_stos32";
       "rep_stos64";
       "rep_stos_twice";
+      "rep_stos_zero";
+      "rep_stos_one";
+      "rep_stos_zero_between";
     ]

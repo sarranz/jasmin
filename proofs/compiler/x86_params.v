@@ -296,11 +296,17 @@ Definition x86_assemble_loop_end
   in
   ok LoopCond_RCX_nz.
 
+(* A loop on RCX around a string instruction is a [rep] instruction. *)
+Definition x86_rep_window_ok
+  (r : register) (c : x86_loop_cond) (o : x86_op) (args : asm_args) : bool :=
+  [&& r == RCX & if o is STOS _ then true else false].
+
 Definition x86_agparams : asm_gen_params :=
   {|
     agp_assemble_cond := assemble_cond;
     agp_loop_begin_ok := x86_loop_begin_ok;
     agp_assemble_loop_end := x86_assemble_loop_end;
+    agp_rep_window_ok := x86_rep_window_ok;
   |}.
 
 (* ------------------------------------------------------------------------ *)

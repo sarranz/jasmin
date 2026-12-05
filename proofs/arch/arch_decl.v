@@ -126,6 +126,9 @@ Class arch_decl (reg regx xreg rflag cond : Type) :=
   ; ad_loop_commits : bool
       (* Whether the instruction that ends a loop writes the updated count
          back to the register that holds it. *)
+  ; ad_rep : bool
+      (* Whether the instruction that repeats an operation while a register
+         is not zero ([REP]) has a semantics. *)
   }.
 
 #[global]
@@ -793,7 +796,9 @@ Variant asm_i_r : Type :=
   | Declassify_mem of Z & address
   (* Hardware loops *)
   | BEGINLOOP of loop_count
-  | ENDLOOP of loop_cond_t & label. (* label to loop back *)
+  | ENDLOOP of loop_cond_t & label (* label to loop back *)
+  (* Repetition of an operation while a register is not zero *)
+  | REP of reg_t & asm_op_t' & asm_args.
 
 Record asm_i : Type := MkAI { asmi_ii : instr_info; asmi_i : asm_i_r }.
 

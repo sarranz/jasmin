@@ -1,13 +1,11 @@
 // A repeat loop around a single STOS is printed as the instruction `rep stos`.
-// The count is (n % 256) + 1: a repeat count must be positive.
+// The count may be zero: the loop then runs no round.
 // TODO lowering should accept constants as loop counts, maybe even
 // complex expressions
 
 export fn memset8(reg u64 p n, reg u8 v) -> reg u64 {
   reg u64 c = n;
   reg u8 a = v;
-  c &= 255;
-  c += 1;
   repeat c { [:u8 p], p = #STOS_8(a, p); }
   return p;
 }
@@ -15,8 +13,6 @@ export fn memset8(reg u64 p n, reg u8 v) -> reg u64 {
 export fn memset64(reg u64 p n, reg u64 v) -> reg u64 {
   reg u64 c = n;
   reg u64 a = v;
-  c &= 255;
-  c += 1;
   repeat c { [:u64 p], p = #STOS_64(a, p); }
   return p;
 }

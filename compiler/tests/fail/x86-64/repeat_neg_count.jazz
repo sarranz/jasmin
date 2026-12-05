@@ -1,0 +1,7 @@
+// A constant count of a repeat loop cannot be negative.
+
+export fn repeat_neg_count(reg u64 p, reg u8 v) -> reg u64 {
+  reg u8 a = v;
+  repeat -1 { [:u8 p], p = #STOS_8(a, p); }
+  return p;
+}

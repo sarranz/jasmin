@@ -1,6 +1,7 @@
 A repeat loop around a single STOS is printed as the instruction `rep stos`,
 without label or jump: the count is in RCX and the loop is done by the
-hardware.
+hardware. A count of zero is allowed: `rep stos` then does nothing, as the
+loop runs no round.
 
 AT&T syntax.
 
@@ -10,16 +11,12 @@ AT&T syntax.
   memset64:
   	movq	%rsi, %rcx
   	movq	%rdx, %rax
-  	andq	$255, %rcx
-  	incq	%rcx
   	rep stosq
   	movq	%rdi, %rax
   	ret
   memset8:
   	movq	%rsi, %rcx
   	movb	%dl, %al
-  	andq	$255, %rcx
-  	incq	%rcx
   	rep stosb
   	movq	%rdi, %rax
   	ret
@@ -32,23 +29,23 @@ Intel syntax.
   memset64:
   	mov 	rcx, rsi
   	mov 	rax, rdx
-  	and 	rcx, 255
-  	inc 	rcx
   	rep stosq
   	mov 	rax, rdi
   	ret
   memset8:
   	mov 	rcx, rsi
   	mov 	al, dl
-  	and 	rcx, 255
-  	inc 	rcx
   	rep stosb
   	mov 	rax, rdi
   	ret
 
-The linear program: a loop begin on the count (RCX), one internal label, the
-STOS operation, and a loop end that commits the decremented count to RCX and
-jumps back to the same label while RCX is not zero.
+The linear program. The loop is entered by a jump to its end, as a while loop
+is. In order: a loop begin on the count (RCX), a goto to the first label, the
+second label, the STOS operation, the first label, and a loop end that tests
+RCX, commits the decremented count to RCX when it jumps, and jumps back to the
+second label while RCX is not zero. With a count of zero the loop end is
+reached first, finds RCX equal to zero, and leaves the loop without running the
+STOS.
 
   $ ../jasminc -arch x86-64 -system linux -plinear \
   >   success/x86-64/rep_stos.jazz -o linear.s > linear.txt
@@ -56,12 +53,12 @@ jumps back to the same label while RCX is not zero.
   fn memset8 (reg u64 RDI, reg u64 RSI, reg u64 RDX) -> (u64) {
     RCX = MOV_64(RSI);
     RAX = MOV_8(RDX);
-    OF, CF, SF, PF, ZF, RCX = AND_64(RCX, (64u) 255);
-    OF, SF, PF, ZF, RCX = INC_64(RCX);
     Loop begin RCX;
-    Label 1;
+    Goto memset8.1;
+    Label 2;
     [:u8 RDI], RDI = STOS_8(RAX, RDI);
-    Loop end commit RCX, if RCX !=64u (64u) 0 goto 1;
+    Label 1;
+    Loop end commit RCX, if RCX !=64u (64u) 0 goto 2;
     RAX = MOV_64(RDI)
     return RAX
   }

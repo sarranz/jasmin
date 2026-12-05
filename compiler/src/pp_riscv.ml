@@ -168,7 +168,8 @@ module RiscVTarget: AsmTarget
         declassify_mem arch len a
 
     | BEGINLOOP _
-    | ENDLOOP _ -> assert false
+    | ENDLOOP _
+    | REP _ -> assert false
 
     | AsmOp (op, args) ->
         let id = instr_desc riscv_decl riscv_op_decl (None, op) in
@@ -176,8 +177,6 @@ module RiscVTarget: AsmTarget
         let name = pp_name_ext pp in
         let args = List.filter_map (fun (_, a) -> pp_asm_arg a) (pp_full_args pp) in
         [ Instr (name, args) ]
-
-  let pp_window _ _ = None
 
 end
 

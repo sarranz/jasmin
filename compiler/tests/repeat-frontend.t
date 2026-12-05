@@ -1,5 +1,7 @@
 A repeat loop is kept by the front-end passes: its count is converted to an
-integer, and the for loop that contains a repeat loop is unrolled.
+integer, and the for loop that contains a repeat loop is unrolled. A repeat
+loop with a count of zero is kept as well: it runs no round, but it is not
+removed.
 
 The program after typing.
 
@@ -18,8 +20,6 @@ The program after typing.
   fn f (reg u64 x, reg u64 n) -> (reg u64) {
     reg u64 c;
     c = n; /* u64 */
-    c = c &64u (64u) 255; /* u64 */
-    c = c +64u (64u) 1; /* u64 */
     repeat 4 {
       x = body(x);
     }
@@ -28,6 +28,9 @@ The program after typing.
     }
     repeat 4 + N {
       x = x +64u (64u) 3; /* u64 */
+    }
+    repeat 0 {
+      x = x +64u (64u) 4; /* u64 */
     }
     repeat (uint /* of u64 */) c {
       x = x +64u (64u) 5; /* u64 */
@@ -98,8 +101,6 @@ The program after register allocation.
     RAX.62 = #MOV_64(RDI.55);
     RCX.61 = #MOV_64(RSI.56);
     RCX.61 = #MOV_64(RCX.61);
-    OF.87, CF.91, SF.88, PF.90, ZF.89, RCX.61 = #AND_64(RCX.61, (64u) 255);
-    OF.87, SF.88, PF.90, ZF.89, RCX.61 = #INC_64(RCX.61);
     repeat 4 {
       RAX.62 = body(RAX.62);
     }
@@ -108,6 +109,9 @@ The program after register allocation.
     }
     repeat 7 {
       OF.87, CF.91, SF.88, PF.90, ZF.89, RAX.62 = #ADD_64(RAX.62, (64u) 3);
+    }
+    repeat 0 {
+      OF.87, CF.91, SF.88, PF.90, ZF.89, RAX.62 = #ADD_64(RAX.62, (64u) 4);
     }
     repeat (uint /* of u64 */) RCX.61 {
       OF.87, CF.91, SF.88, PF.90, ZF.89, RAX.62 = #ADD_64(RAX.62, (64u) 5);
@@ -180,8 +184,6 @@ the count stays an ordinary variable: it is not forced to a register.
     r0.184 = #MOV(r0.184);
     r1.183 = #MOV(r1.183);
     r1.183 = #MOV(r1.183);
-    r1.183 = #AND(r1.183, (32u) 255);
-    r1.183 = #ADD(r1.183, (32u) 1);
     repeat 4 {
       r0.184 = body(r0.184);
     }
@@ -190,6 +192,9 @@ the count stays an ordinary variable: it is not forced to a register.
     }
     repeat 7 {
       r0.184 = #ADD(r0.184, (32u) 3);
+    }
+    repeat 0 {
+      r0.184 = #ADD(r0.184, (32u) 4);
     }
     repeat (uint /* of u32 */) r1.183 {
       r0.184 = #ADD(r0.184, r1.183);
@@ -253,8 +258,6 @@ the count stays an ordinary variable: it is not forced to a register.
     x10.123 = #MV(x10.123);
     x11.122 = #MV(x11.122);
     x11.122 = #MV(x11.122);
-    x11.122 = #ANDI(x11.122, (32u) 255);
-    x11.122 = #ADDI(x11.122, (32u) 1);
     repeat 4 {
       x10.123 = body(x10.123);
     }
@@ -263,6 +266,9 @@ the count stays an ordinary variable: it is not forced to a register.
     }
     repeat 7 {
       x10.123 = #ADDI(x10.123, (32u) 3);
+    }
+    repeat 0 {
+      x10.123 = #ADDI(x10.123, (32u) 4);
     }
     repeat (uint /* of u32 */) x11.122 {
       x10.123 = #ADD(x10.123, x11.122);

@@ -14,7 +14,8 @@ Require Import
 Require Import
   arch_decl
   arch_extra
-  asm_gen.
+  asm_gen
+  asm_rep.
 Require Import
   allocation
   array_copy
@@ -572,6 +573,7 @@ Definition check_loop_depth (p : uprog) (xp : asm_prog) : cexec unit :=
 
 Definition compile_prog_to_asm entries (p: uprog): cexec asm_prog :=
   Let xp := compiler_front_end entries p >>= compiler_back_end_to_asm entries in
+  let xp := if ad_rep then rep_prog (agp_rep_window_ok agparams) xp else xp in
   Let _ := check_loop_depth p xp in
   ok xp.
 

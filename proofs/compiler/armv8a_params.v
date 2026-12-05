@@ -416,6 +416,7 @@ Definition armv8a_agparams : asm_gen_params :=
           (asm_gen.E.error ii
             (compiler_util.pp_s
               "hardware loops are not supported on this architecture"));
+    agp_rep_window_ok := fun _ _ _ _ => false;
   |}.
 
 (* ------------------------------------------------------------------------ *)
