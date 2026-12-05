@@ -23,6 +23,7 @@ Import ssrring.
 Import psem it_sems_one_varmap compiler_util label low_memory.
 Require Import seq_extra psem_facts.
 Require Import fexpr fexpr_sem fexpr_facts.
+Require Import loop_depth.
 Require Export linearization linear_sem linear_facts core_logics relational_logic.
 Import Memory.
 
@@ -39,7 +40,7 @@ Context
   {ep : EstateParams syscall_state}
   {spp : SemPexprParams}
   {sip : SemInstrParams asm_op syscall_state}
-  {ovm_i : one_varmap_info} {vinfo : veneer_info}.
+  {ovm_i : one_varmap_info} {vinfo : veneer_info} {hwli : hw_loop_info}.
 
 (* TODO: move and also move low_memory.wunsigned_sub_small *)
 Lemma wunsigned_sub_small (p: pointer) (n: Z) :
@@ -169,8 +170,14 @@ Section CAT.
   Qed.
 
   #[ local ]
-  Lemma cat_for : forall v dir lo hi c, Pc c -> Pr (Cfor v (dir, lo, hi) c).
-  Proof. by []. Qed.
+  Lemma cat_for : forall fi c, Pc c -> Pr (Cfor fi c).
+  Proof.
+    move=> [v dir lo hi | e] c Hc ii fn lbl l; first by [].
+    rewrite /=; case: repeat_count => [[cnt ox] | //].
+    case: lip_loop_end => [[[w x] ec] | //].
+    rewrite Hc (Hc _ _ (_ :: _)); case: linear_c => lbl1 lc1 /=.
+    by rewrite -!catA.
+  Qed.
 
   #[ local ]
   Lemma cat_while : forall a c e ei c', Pc c -> Pc c' -> Pr (Cwhile a c e ei c').
@@ -226,10 +233,12 @@ Definition valid_labels (fn: funname) (lo hi: label) (i: linstr) : bool :=
   | Lalign
   | Ligoto _
   | Lret
+  | Lloop_begin _
     => true
   | Llabel _ lbl
   | LstoreLabel _ lbl
   | Lcond _ lbl
+  | Lloop_end _ _ lbl
     => (lo <=? lbl) && (lbl <? hi)
   | Lgoto (fn', lbl) | Lcall _ (fn', lbl) =>
     if fn' == fn then (lo <=? lbl) && (lbl <? hi) else lbl == 1
@@ -251,7 +260,7 @@ Lemma valid_le_min min2 fn min1 max lc :
   valid fn min2 max lc ->
   valid fn min1 max lc.
 Proof.
-  move => /Pos_leb_trans h; apply: sub_all; rewrite /valid_labels => -[_/=] [] // => [ _ [fn' lbl] | k lbl | [ fn' lbl ] | _ lbl | _ lbl ].
+  move => /Pos_leb_trans h; apply: sub_all; rewrite /valid_labels => -[_/=] [] // => [ _ [fn' lbl] | k lbl | [ fn' lbl ] | _ lbl | _ lbl | _ _ lbl ].
   1,3: case: ifP => // _.
   all: by case/andP => /h ->.
 Qed.
@@ -261,7 +270,7 @@ Lemma valid_le_max max1 fn max2 min lc :
   valid fn min max1 lc ->
   valid fn min max2 lc.
 Proof.
-  move => /Pos_lt_leb_trans h; apply: sub_all; rewrite /valid_labels => -[_/=] [] // => [ _ [fn' lbl] | k lbl | [ fn' lbl ] | _ lbl | _ lbl ].
+  move => /Pos_lt_leb_trans h; apply: sub_all; rewrite /valid_labels => -[_/=] [] // => [ _ [fn' lbl] | k lbl | [ fn' lbl ] | _ lbl | _ lbl | _ _ lbl ].
   1,3: case: ifP => // _.
   all: by case/andP => -> /h.
 Qed.
@@ -356,12 +365,13 @@ Let sf_correct1 f (op : word Uptr -> word Uptr -> word Uptr) :=
     -> (if tmp is Some x then (v_var rspi) <> (v_var x) /\ convertible (vtype x) (aword Uptr) else True)
     -> get_var (evm s) rspi = ok (Vword ts)
     -> exists vm',
-     let: ls := of_estate s fn (size P) in
+     let: ls := of_estate s [::] fn (size P) in
      let: ls' :=
        {|
          lscs := lscs ls;
          lmem := lmem ls;
          lvm := vm';
+         lloops := lloops ls;
          lfn := fn;
          lpc := size P + size lcmd;
        |}
@@ -842,8 +852,22 @@ Section VALIDITY.
   Qed.
 
   #[ local ]
-  Lemma valid_labels_for (v : var_i) (d: dir) (lo hi : pexpr) (c : cmd) : Pc c → Pr (Cfor v (d, lo, hi) c).
-  Proof. move => ? ?; exact: default. Qed.
+  Lemma valid_labels_for (fi : for_iteration) (c : cmd) :
+    Pc c -> Pr (Cfor fi c).
+  Proof.
+    move => hc ii fn lbl; case: fi => [v d lo hi | e] /=; first exact: default.
+    case: repeat_count => [ [cnt ox] | ]; last exact: default.
+    case: lip_loop_end => [ [[w x] ec] | ]; last exact: default.
+    rewrite linear_c_nil.
+    case: linear_c (hc fn (next_lbl (next_lbl lbl))).
+    rewrite /next_lbl => lblc lc [Lc Vc] /=; split; first lia.
+    have lbl_lt_lblc : (lbl <? lblc)%positive by apply/Pos.ltb_lt; lia.
+    have lblp1_lt_lblc : (lbl + 1 <? lblc)%positive by apply/Pos.ltb_lt; lia.
+    have lbl_le_lblp1 : (lbl <=? lbl + 1)%positive by apply/Pos.leb_le; lia.
+    rewrite /= !valid_cat /= /valid_labels /= eqxx Pos.leb_refl.
+    rewrite lbl_lt_lblc lbl_le_lblp1 lblp1_lt_lblc /= andbT.
+    apply: valid_le_min _ Vc; apply/Pos.leb_le; lia.
+  Qed.
 
   #[ local ]
   Lemma valid_labels_while (a : expr.align) (c : cmd) (e : pexpr) (ei : instr_info) (c' : cmd) : Pc c → Pc c' → Pr (Cwhile a c e ei c').
@@ -998,8 +1022,16 @@ Section NUMBER_OF_LABELS.
   Qed.
 
   #[ local ]
-  Lemma nb_labels_for (v : var_i) (d: dir) (lo hi : pexpr) (c : cmd) : Pc c → Pr (Cfor v (d, lo, hi) c).
-  Proof. by move=> hc ii fn lbl /=; apply Z.le_refl. Qed.
+  Lemma nb_labels_for (fi : for_iteration) (c : cmd) : Pc c -> Pr (Cfor fi c).
+  Proof.
+    move=> hc ii fn lbl; case: fi => [v d lo hi | e] /=; first exact: Z.le_refl.
+    case: repeat_count => [ [cnt ox] | ]; last exact: Z.le_refl.
+    case: lip_loop_end => [ [[w x] ec] | ]; last exact: Z.le_refl.
+    rewrite linear_c_nil.
+    case: linear_c (hc fn (next_lbl (next_lbl lbl))); rewrite /next_lbl => lblc lc Lc.
+    rewrite /= label_in_lcmd_cat size_cat Nat2Z.inj_add /=.
+    lia.
+  Qed.
 
   Lemma label_in_lcmd_add_align ii al lc :
     label_in_lcmd (add_align ii al lc) = label_in_lcmd lc.
@@ -1121,6 +1153,236 @@ Section CHECK_SOME.
     Proof. exact: check_SomeP. Qed.
 
 End CHECK_SOME.
+
+Section LOOP_DEPTH_FACTS.
+
+  Context (cd : funname -> Z).
+
+  Let Pr (i : instr_r) :=
+    forall d, (0 <= d)%Z ->
+      loop_depth_i_rec cd d i = Z.max d (loop_depth_i_rec cd 0 i).
+
+  Let Pi (i : instr) :=
+    forall d, (0 <= d)%Z ->
+      loop_depth_I_rec cd d i = Z.max d (loop_depth_I_rec cd 0 i).
+
+  Let Pc (c : cmd) :=
+    forall d, (0 <= d)%Z ->
+      loop_depth_c_rec cd d c = Z.max d (loop_depth_c_rec cd 0 c).
+
+  #[ local ]
+  Lemma ld_mkI i ii : Pr i -> Pi (MkI ii i).
+  Proof. exact. Qed.
+
+  #[ local ]
+  Lemma ld_nil : Pc [::].
+  Proof. by move=> d hd /=; lia. Qed.
+
+  #[ local ]
+  Lemma ld_cons i c : Pi i -> Pc c -> Pc (i :: c).
+  Proof.
+    move=> hi hc d hd.
+    have hi0 := hi 0%Z (Z.le_refl _).
+    have e1 := hc (Z.max d (loop_depth_I_rec cd 0 i)) ltac:(lia).
+    have e2 := hc (loop_depth_I_rec cd 0 i) ltac:(lia).
+    rewrite /loop_depth_c_rec /= in e1 e2 |- *.
+    rewrite (hi d hd) e1 e2.
+    lia.
+  Qed.
+
+  #[ local ]
+  Lemma ld_assgn x tg ty e : Pr (Cassgn x tg ty e).
+  Proof. by move=> d hd /=; lia. Qed.
+
+  #[ local ]
+  Lemma ld_opn xs t o es : Pr (Copn xs t o es).
+  Proof. by move=> d hd /=; lia. Qed.
+
+  #[ local ]
+  Lemma ld_syscall xs o es : Pr (Csyscall xs o es).
+  Proof. by move=> d hd /=; lia. Qed.
+
+  #[ local ]
+  Lemma ld_assert a : Pr (Cassert a).
+  Proof. by move=> d hd /=; lia. Qed.
+
+  #[ local ]
+  Lemma ld_if e c1 c2 : Pc c1 -> Pc c2 -> Pr (Cif e c1 c2).
+  Proof.
+    move=> h1 h2 d hd /=.
+    have e2 := h2 d hd.
+    have e20 := h2 0%Z (Z.le_refl _).
+    have e1 := h1 (loop_depth_c_rec cd d c2) ltac:(rewrite e2; lia).
+    have e10 := h1 (loop_depth_c_rec cd 0 c2) ltac:(rewrite e20; lia).
+    rewrite /loop_depth_c_rec in e2 e20 e1 e10 |- *.
+    rewrite e1 e10 e2.
+    lia.
+  Qed.
+
+  #[ local ]
+  Lemma ld_for fi c : Pc c -> Pr (Cfor fi c).
+  Proof.
+    move=> hc d hd; case: fi => [v dir lo hi | e] /=; last by lia.
+    by have := hc d hd; rewrite /loop_depth_c_rec.
+  Qed.
+
+  #[ local ]
+  Lemma ld_while a c e ei c' : Pc c -> Pc c' -> Pr (Cwhile a c e ei c').
+  Proof.
+    move=> h1 h2 d hd /=.
+    have e2 := h2 d hd.
+    have e20 := h2 0%Z (Z.le_refl _).
+    have e1 := h1 (loop_depth_c_rec cd d c') ltac:(rewrite e2; lia).
+    have e10 := h1 (loop_depth_c_rec cd 0 c') ltac:(rewrite e20; lia).
+    rewrite /loop_depth_c_rec in e2 e20 e1 e10 |- *.
+    rewrite e1 e10 e2.
+    lia.
+  Qed.
+
+  #[ local ]
+  Lemma ld_call xs f es : Pr (Ccall xs f es).
+  Proof. by move=> d hd /=; lia. Qed.
+
+  Lemma loop_depth_c_rec_max c d :
+    (0 <= d)%Z ->
+    loop_depth_c_rec cd d c = Z.max d (loop_depth_c cd c).
+  Proof.
+    exact:
+      (cmd_rect ld_mkI ld_nil ld_cons ld_assgn ld_opn ld_syscall ld_assert
+         ld_if ld_for ld_while ld_call c d).
+  Qed.
+
+  Lemma loop_depth_I_rec_max i d :
+    (0 <= d)%Z ->
+    loop_depth_I_rec cd d i = Z.max d (loop_depth_I cd i).
+  Proof.
+    exact:
+      (instr_Rect ld_mkI ld_nil ld_cons ld_assgn ld_opn ld_syscall ld_assert
+         ld_if ld_for ld_while ld_call i d).
+  Qed.
+
+  Lemma loop_depth_c_nonneg c : (0 <= loop_depth_c cd c)%Z.
+  Proof.
+    have := loop_depth_c_rec_max c (Z.le_refl 0%Z).
+    rewrite /loop_depth_c; lia.
+  Qed.
+
+  Lemma loop_depth_I_nonneg i : (0 <= loop_depth_I cd i)%Z.
+  Proof.
+    have := loop_depth_I_rec_max i (Z.le_refl 0%Z).
+    rewrite /loop_depth_I; lia.
+  Qed.
+
+  Lemma loop_depth_c_cons i c :
+    loop_depth_c cd (i :: c) = Z.max (loop_depth_I cd i) (loop_depth_c cd c).
+  Proof.
+    have h := loop_depth_c_rec_max c (loop_depth_I_nonneg (i:=i)).
+    by move: h; rewrite /loop_depth_c /loop_depth_I /loop_depth_c_rec /=.
+  Qed.
+
+  Lemma loop_depth_I_if ii e c1 c2 :
+    loop_depth_I cd (MkI ii (Cif e c1 c2)) =
+    Z.max (loop_depth_c cd c2) (loop_depth_c cd c1).
+  Proof.
+    have h := loop_depth_c_rec_max c1 (loop_depth_c_nonneg (c:=c2)).
+    by move: h; rewrite /loop_depth_c /loop_depth_I /loop_depth_c_rec /=.
+  Qed.
+
+  Lemma loop_depth_I_while ii a c e ei c' :
+    loop_depth_I cd (MkI ii (Cwhile a c e ei c')) =
+    Z.max (loop_depth_c cd c') (loop_depth_c cd c).
+  Proof.
+    have h := loop_depth_c_rec_max c (loop_depth_c_nonneg (c:=c')).
+    by move: h; rewrite /loop_depth_c /loop_depth_I /loop_depth_c_rec /=.
+  Qed.
+
+  Lemma loop_depth_I_repeat ii e c :
+    loop_depth_I cd (MkI ii (Cfor (FIrepeat e) c)) =
+    Z.max 0 (loop_depth_c cd c + 1).
+  Proof. by []. Qed.
+
+  Lemma loop_depth_I_call ii xs f es :
+    loop_depth_I cd (MkI ii (Ccall xs f es)) = Z.max 0 (cd f).
+  Proof. by []. Qed.
+
+End LOOP_DEPTH_FACTS.
+
+(* The stack [lstk] of the counters of the hardware loops has room for [depth]
+   more nested loops. *)
+Definition loops_bound (lstk : seq pointer) (depth : Z) : Prop :=
+  [/\ (0 < depth)%Z -> exists n, hwloop_size = Some n
+    & forall n, hwloop_size = Some n ->
+        (Z.of_nat (size lstk) + depth <= Z.of_nat n)%Z].
+
+Lemma loops_bound_le lstk d d' :
+  loops_bound lstk d -> (d' <= d)%Z -> loops_bound lstk d'.
+Proof.
+  move=> [h1 h2] hle; split.
+  - by move=> hpos; apply: h1; lia.
+  by move=> n hn; have := h2 n hn; lia.
+Qed.
+
+Section LOOPS_BOUND.
+
+  Context (p : sprog).
+
+  Definition loops_bound_c lstk (c : cmd) :=
+    loops_bound lstk (loop_depth_c (callee_loop_depth p) c).
+
+  Definition loops_bound_i lstk (i : instr) :=
+    loops_bound lstk (loop_depth_I (callee_loop_depth p) i).
+
+  Definition loops_bound_fd lstk (fd : sfundef) :=
+    loops_bound lstk (sf_max_loop_depth (f_extra fd)).
+
+  Lemma loops_bound_c_cons lstk i c :
+    loops_bound_c lstk (i :: c) ->
+    loops_bound_i lstk i /\ loops_bound_c lstk c.
+  Proof.
+    rewrite /loops_bound_c /loops_bound_i loop_depth_c_cons => h.
+    by split; apply: (loops_bound_le h); lia.
+  Qed.
+
+  Lemma loops_bound_i_if lstk ii e c1 c2 :
+    loops_bound_i lstk (MkI ii (Cif e c1 c2)) ->
+    loops_bound_c lstk c1 /\ loops_bound_c lstk c2.
+  Proof.
+    rewrite /loops_bound_c /loops_bound_i loop_depth_I_if => h.
+    by split; apply: (loops_bound_le h); lia.
+  Qed.
+
+  Lemma loops_bound_i_while lstk ii a c e ei c' :
+    loops_bound_i lstk (MkI ii (Cwhile a c e ei c')) ->
+    loops_bound_c lstk c /\ loops_bound_c lstk c'.
+  Proof.
+    rewrite /loops_bound_c /loops_bound_i loop_depth_I_while => h.
+    by split; apply: (loops_bound_le h); lia.
+  Qed.
+
+  Lemma loops_bound_i_repeat lstk k ii e c :
+    loops_bound_i lstk (MkI ii (Cfor (FIrepeat e) c)) ->
+    loops_bound_c (k :: lstk) c.
+  Proof.
+    rewrite /loops_bound_c /loops_bound_i loop_depth_I_repeat => -[h1 h2].
+    split.
+    - by move=> hpos; apply: h1; lia.
+    move=> n hn; have := h2 n hn.
+    by rewrite [size (k :: lstk)]/= Nat2Z.inj_succ; lia.
+  Qed.
+
+  Lemma loops_bound_i_call lstk ii xs f es fd :
+    get_fundef (p_funcs p) f = Some fd ->
+    (0 <= sf_max_loop_depth (f_extra fd))%Z ->
+    loops_bound_i lstk (MkI ii (Ccall xs f es)) ->
+    loops_bound_fd lstk fd.
+  Proof.
+    move=> ok_fd hpos.
+    rewrite /loops_bound_i /loops_bound_fd loop_depth_I_call /callee_loop_depth.
+    rewrite ok_fd => h.
+    by apply: (loops_bound_le h); lia.
+  Qed.
+
+End LOOPS_BOUND.
 
 Section PROOF.
 
@@ -2270,8 +2532,17 @@ Proof.
   by move=> ls' _ [<- hfn' hpc']; apply eqit_Ret.
 Qed.
 
-Lemma linear_c_end_for : ∀ (v : var_i) (dir : expr.dir) (lo hi : pexpr) (c0 : cmd), Pc c0 → Pi_r (Cfor v (dir, lo, hi) c0).
-Proof. by move=> > ? > [] /checked_iE []. Qed.
+Lemma linear_c_end_repeat :
+  forall (e : pexpr) (c0 : cmd), Pc c0 -> Pi_r (Cfor (FIrepeat e) c0).
+Proof.
+Admitted. (* TODO_HWLOOP: P9 *)
+
+Lemma linear_c_end_for :
+  forall (fi : for_iteration) (c0 : cmd), Pc c0 -> Pi_r (Cfor fi c0).
+Proof.
+  move=> [v dir lo hi | e] c0 hc; last exact: linear_c_end_repeat.
+  by move=> > [] /checked_iE [].
+Qed.
 
 Lemma mix_ilsteps_add_align P ii al lc Q ls :
   lfn ls = fn → lpc ls = size P →
@@ -2623,7 +2894,7 @@ Lemma pre_i_call xs f es ii lbl lbli li P Q ls :
       li = before ++ [:: licall, lilabel & after] /\
       mix_ilsteps p' (pc_between_c fn P li) ls ≈
        ls1 <- match sem_fopns_args (to_estate ls) before_ops with
-         | ok _ s' => Ret (of_estate s' fn (size P + size before))
+         | ok _ s' => Ret (of_estate s' (lloops ls) fn (size P + size before))
          | Error err => Exception.throw err
          end;;
        match eval_instr p' licall ls1 with
@@ -2631,7 +2902,7 @@ Lemma pre_i_call xs f es ii lbl lbli li P Q ls :
          (ls3 <- trigger_inl1 (mix_to_small_steps.Call f ls2);;
          if check_call ls1 ls3 then
            match sem_fopns_args (to_estate ls3) after_ops with
-           | ok _ s' => Ret (of_estate s' fn (size P + size li))
+           | ok _ s' => Ret (of_estate s' (lloops ls3) fn (size P + size li))
            | Error err => Exception.throw err
            end
          else Exception.throw ErrSemUndef)%itree
@@ -2814,6 +3085,12 @@ End ILSTEPS_END.
     (sp : word Uptr) (ra : return_address_location) : word Uptr :=
     if is_RAstack_None_return ra then (sp + wrepr _ (wsize_size Uptr))%R else sp.
 
+  (* The stack of loop counters has room for the loops of the function. *)
+  Definition loops_bound_f (fn1 : funname) (lstk : seq pointer) :=
+    forall fd,
+      get_fundef (p_funcs p) fn1 = Some fd ->
+      loops_bound_fd lstk fd.
+
   (* Precondition for function *)
   Definition preF (fn1 fn2 : funname) (s1 : estate) (ls1 : lstate) :=
     let m1 := lmem ls1 in
@@ -2824,6 +3101,7 @@ End ILSTEPS_END.
       , lfn ls1 = fn1
       , source_mem_split s1 (top_stack (emem s1))
       , max_bound fn1 (top_stack (emem s1))
+      , loops_bound_f fn1 (lloops ls1)
       & exists body ra lret sp callee_saved,
           [/\ is_linear_of fn1 body
             , is_ra_of fn1 ra
@@ -2858,7 +3136,8 @@ End ILSTEPS_END.
          , stack_stable (emem s1) (emem s2)
          , preserved_metadata s1 m1 m2
          , match_mem_gen (top_stack m0) s2 m2
-         & target_mem_unchanged m1 m2].
+         , target_mem_unchanged m1 m2
+         & lloops ls2 = lloops ls1].
 
   Notation CallE := (mix_to_small_steps.CallE funname lstate).
 
@@ -2885,7 +3164,8 @@ End ILSTEPS_END.
 
   Context (fn : funname).
 
-  Definition inv_c (P : lcmd) (s : estate) (ls : lstate) :=
+  (* [lstk] is the stack of the counters of the hardware loops. *)
+  Definition inv_c (lstk : seq pointer) (P : lcmd) (s : estate) (ls : lstate) :=
     let sp := top_stack (emem s) in
     [/\ match_mem_gen (top_stack m0) s (lmem ls)
       , escs s = lscs ls
@@ -2894,18 +3174,23 @@ End ILSTEPS_END.
       , lfn ls = fn
       , (evm s).[vrsp] = Vword sp
       , source_mem_split s sp
-      & max_bound_sub fn sp].
+      , max_bound_sub fn sp
+      & lloops ls = lstk].
 
-  Definition inv_ir (P : lcmd) (s : estate) (ls : lstate) :=
+  Definition inv_ir
+    (lstk : seq pointer) (P : lcmd) (s : estate) (ls : lstate) :=
     let sp := top_stack (emem s) in
     [/\ match_mem_gen (top_stack m0) s (lmem ls)
       , escs s = lscs ls
       , evm s <=1 lvm ls
       , lpc ls = size P
       , lfn ls = fn
-      & (evm s).[vrsp] = Vword sp].
+      , (evm s).[vrsp] = Vword sp
+      & lloops ls = lstk].
 
-  Definition post_ir (P : lcmd) (s1 : estate) (ls1 : lstate) (ks2 : Sv.t * estate) (ls2 : lstate) :=
+  Definition post_ir
+    (lstk : seq pointer) (P : lcmd) (s1 : estate) (ls1 : lstate)
+    (ks2 : Sv.t * estate) (ls2 : lstate) :=
     [/\ match_mem_gen (top_stack m0) ks2.2 (lmem ls2)
       , escs ks2.2 = lscs ls2
       , evm ks2.2 <=1 lvm ls2
@@ -2914,10 +3199,13 @@ End ILSTEPS_END.
       , lvm ls1 =[\ ks2.1 ] lvm ls2
       , validw (emem s1) =3 validw (emem ks2.2)
       , preserved_metadata s1 (lmem ls1) (lmem ls2)
-      & target_mem_unchanged (lmem ls1) (lmem ls2)].
+      , target_mem_unchanged (lmem ls1) (lmem ls2)
+      & lloops ls2 = lstk].
 
-  Definition post_c (P : lcmd) (ks1 : Sv.t * estate) (ls1 : lstate) (ks2 : Sv.t * estate) (ls2 : lstate) :=
-    [/\ inv_c P ks2.2 ls2
+  Definition post_c
+    (lstk : seq pointer) (P : lcmd) (ks1 : Sv.t * estate) (ls1 : lstate)
+    (ks2 : Sv.t * estate) (ls2 : lstate) :=
+    [/\ inv_c lstk P ks2.2 ls2
       , (disjoint ks1.1 (magic_variables p) -> disjoint ks2.1 (magic_variables p))
       , Sv.Subset ks1.1 ks2.1
       , lvm ls1 =[\ ks2.1 ] lvm ls2
@@ -2926,32 +3214,37 @@ End ILSTEPS_END.
       , preserved_metadata ks1.2 (lmem ls1) (lmem ls2)
       & target_mem_unchanged (lmem ls1) (lmem ls2)].
 
-  Definition post_i P (s1 : estate) (ls1 : lstate) (ks2 : Sv.t * estate) (ls2 : lstate) :=
-    post_c P (Sv.empty, s1) ls1 ks2 ls2.
+  Definition post_i
+    (lstk : seq pointer) P (s1 : estate) (ls1 : lstate)
+    (ks2 : Sv.t * estate) (ls2 : lstate) :=
+    post_c lstk P (Sv.empty, s1) ls1 ks2 ls2.
 
-  Let Pi (i:instr) :=  ∀ lbl lbli P li Q,
-    pre_i fn i lbl lbli P li Q →
+  Let Pi (i:instr) :=  forall lstk lbl lbli P li Q,
+    loops_bound_i p lstk i ->
+    pre_i fn i lbl lbli P li Q ->
     wkequiv_io
-      (inv_c P)
+      (inv_c lstk P)
       (isem_i var_tmps (sem_F := sem_funK_rec_check var_tmps) p i)
       (mix_ilsteps p' (pc_between_c fn P li))
-      (post_i (P ++ li)).
+      (post_i lstk (P ++ li)).
 
-  Let Pi_r (i:instr_r) := ∀ ii lbl lbli P li Q,
-    pre_i fn (MkI ii i) lbl lbli P li Q →
+  Let Pi_r (i:instr_r) := forall ii lstk lbl lbli P li Q,
+    loops_bound_i p lstk (MkI ii i) ->
+    pre_i fn (MkI ii i) lbl lbli P li Q ->
     wkequiv_io
-      (inv_c P)
+      (inv_c lstk P)
       (isem_ir var_tmps (sem_F := sem_funK_rec_check var_tmps) p i)
       (mix_ilsteps p' (pc_between_c fn P li))
-      (post_ir (P ++ li)).
+      (post_ir lstk (P ++ li)).
 
-  Let Pc (c:cmd) := ∀ lbl lblc P lc Q,
-    pre_c fn c lbl lblc P lc Q →
+  Let Pc (c:cmd) := forall lstk lbl lblc P lc Q,
+    loops_bound_c p lstk c ->
+    pre_c fn c lbl lblc P lc Q ->
     wkequiv_io
-      (fun ks ls => inv_c P ks.2 ls)
+      (fun ks ls => inv_c lstk P ks.2 ls)
       (isem_cmd_ (isem_i var_tmps (sem_F := sem_funK_rec_check var_tmps)) p c)
       (mix_ilsteps p' (pc_between_c fn P lc))
-      (post_c (P ++ lc)).
+      (post_c lstk (P ++ lc)).
 
   Lemma RSP_in_magic :
     Sv.In vrsp (magic_variables p).
@@ -2959,15 +3252,15 @@ End ILSTEPS_END.
 
   Lemma HMkI : ∀ (i : instr_r) (ii : instr_info), Pi_r i → Pi (MkI ii i).
   Proof.
-    move => i ii hir lbl lbli P li Q hpre s1 ls1 hinv1.
-    have h := hir ii _ _ _ _ _ hpre _ _ hinv1.
+    move => i ii hir lstk lbl lbli P li Q hb hpre s1 ls1 hinv1.
+    have h := hir ii lstk lbl lbli P li Q hb hpre _ _ hinv1.
     rewrite -(bind_ret_r (mix_ilsteps p' (pc_between_c fn P li) ls1)).
     apply (xrutt_facts.xrutt_bind h).
     move=> ks2 ls2 hinv2; apply xrutt_bind_iresult_left; t_xrbindP.
     move=> /and3P [/stack_stableP hstable /value_eqb_eq hrsp' hdisj].
     apply xrutt.xrutt_Ret.
-    case: hinv1 => hmm1 hscs1 hu1 hpc1 hfn1 hrsp hsource hbound.
-    case: hinv2 => hmm2 hscs2 hu2 hpc2 hfn2 hex hvalid hpres htarg.
+    case: hinv1 => hmm1 hscs1 hu1 hpc1 hfn1 hrsp hsource hbound hloops1.
+    case: hinv2 => hmm2 hscs2 hu2 hpc2 hfn2 hex hvalid hpres htarg hloops2.
     split => //=; last by apply SvP.MP.subset_empty.
     have heq := ss_top_stack hstable.
     rewrite /inv_c -{-1}heq.
@@ -2975,27 +3268,28 @@ End ILSTEPS_END.
     move=> pr; rewrite -hvalid; apply hsource.
   Qed.
 
-  Lemma inv_c_lfn P s ls : inv_c P s ls -> lfn ls = fn.
+  Lemma inv_c_lfn lstk P s ls : inv_c lstk P s ls -> lfn ls = fn.
   Proof. by case => _ _ _ _ ->. Qed.
 
-  Lemma inv_c_lpc P s ls : inv_c P s ls -> lpc ls = size P.
+  Lemma inv_c_lpc lstk P s ls : inv_c lstk P s ls -> lpc ls = size P.
   Proof. by case. Qed.
 
   Lemma Hnil : Pc [::].
   Proof.
-    move=> lbl lblc P lc Q [/= _ [? <-]] D C ks1 ls1 hinv.
+    move=> lstk lbl lblc P lc Q _ [/= _ [? <-]] D C ks1 ls1 hinv.
     rewrite cats0 mix_ilsteps_0; last first.
     + rewrite /pc_between_c /pc_between /= (inv_c_lfn hinv) eqxx.
       rewrite (inv_c_lpc hinv); simpl_size; lia.
     by apply xrutt.xrutt_Ret; split.
   Qed.
 
-  Lemma post_c_inv_c P ks1 ls1 ks2 ls2 : post_c P ks1 ls1 ks2 ls2 → inv_c P ks2.2 ls2.
+  Lemma post_c_inv_c lstk P ks1 ls1 ks2 ls2 :
+    post_c lstk P ks1 ls1 ks2 ls2 -> inv_c lstk P ks2.2 ls2.
   Proof. by case. Qed.
 
-  Lemma post_c_trans P1 ks2 ls2 P2 ks1 ls1 ks3 ls3 :
-    post_c P1 ks1 ls1 ks2 ls2 -> post_c P2 ks2 ls2 ks3 ls3 ->
-    post_c P2 ks1 ls1 ks3 ls3.
+  Lemma post_c_trans lstk1 P1 ks2 ls2 lstk2 P2 ks1 ls1 ks3 ls3 :
+    post_c lstk1 P1 ks1 ls1 ks2 ls2 -> post_c lstk2 P2 ks2 ls2 ks3 ls3 ->
+    post_c lstk2 P2 ks1 ls1 ks3 ls3.
   Proof.
     move=> [] hinv1 hdisj1 hsub1 hex1 hval1 hstable1 hpres1 htarget1.
     move=> [] hinv2 hdisj2 hsub2 hex2 hval2 hstable2 hpres2 htarget2.
@@ -3012,9 +3306,9 @@ End ILSTEPS_END.
     by rewrite (htarget2 pr hnv hnpr).
   Qed.
 
-  Lemma post_i_c P ks1 ls1 ks2 ls2:
-    post_i P ks1.2 ls1 ks2 ls2 ->
-    post_c P ks1 ls1 (Sv.union ks1.1 ks2.1, ks2.2) ls2.
+  Lemma post_i_c lstk P ks1 ls1 ks2 ls2:
+    post_i lstk P ks1.2 ls1 ks2 ls2 ->
+    post_c lstk P ks1 ls1 (Sv.union ks1.1 ks2.1, ks2.2) ls2.
   Proof.
     move=> [] hinv1 hdisj1 hsub1 hex1 hval1 hstable1 hpres1 htarget1.
     split => //=.
@@ -3025,13 +3319,14 @@ End ILSTEPS_END.
 
   Lemma Hcons : ∀ (i : instr) (c : cmd), Pi i → Pc c → Pc (i :: c).
   Proof.
-    move=> i c hi hc lbl lblc P lc Q hpre ks1 ls1 hinv.
+    move=> i c hi hc lstk lbl lblc P lc Q hb hpre ks1 ls1 hinv.
+    have [hbi hbc] := loops_bound_c_cons hb.
     have := pre_c_cons hpre (inv_c_lfn hinv) (inv_c_lpc hinv).
     move=> [lbli] [lblc'] [li] [lc'] [? hlc hprei hprec ->].
     rewrite /=.
-    apply (xrutt_facts.xrutt_bind (hi _ _ _ _ _ hprei _ _ hinv)).
+    apply (xrutt_facts.xrutt_bind (hi _ _ _ _ _ _ hbi hprei _ _ hinv)).
     move=> ks2 ls2 /post_i_c hinv2.
-    have := hc _ _ _ _ _ hprec _ _ (post_c_inv_c hinv2).
+    have := hc _ _ _ _ _ _ hbc hprec _ _ (post_c_inv_c hinv2).
     apply xrutt_facts.xrutt_weaken => //.
     move=> ks3 s3; rewrite hlc catA.
     apply: post_c_trans hinv2.
@@ -3066,13 +3361,13 @@ End ILSTEPS_END.
 
   Lemma Hassgn : ∀ (x : lval) (tg : assgn_tag) (ty : atype) (e : pexpr), Pi_r (Cassgn x tg ty e).
   Proof using linear_ok hliparams enough_space.
-    move=> x tg ty e ii lbl lbli P li Q [] /checked_iE[] fd ok_fd /=.
+    move=> x tg ty e ii lstk lbl lbli P li Q _ [] /checked_iE[] fd ok_fd /=.
     case: classify_cassgn (classify_cassgnP x ty e) => [ // | ws rd rs | ws rd rs ofs | ws rd rs ofs ] [] ??; subst.
     1, 2: move => tyrd ok_ws.
     3: move => ok_ws [] vi.
     2, 3: case => ws' [] ws''.
     all: move => -> _ [] <-{lbli} <-{li} D C s1 ls1.
-    all: case => M1 SC1 X1 hpc hfn hsp1 S1 MAX1.
+    all: case => M1 SC1 X1 hpc hfn hsp1 S1 MAX1 hloops.
     all: rewrite (step_mix_ilsteps C) // /=; last by simpl_size; lia.
     all: rewrite -(bind_ret_r (iresult _)); apply xrutt_bind_iresult_left => /= ks2.
     all: rewrite /=; t_xrbindP.
@@ -3169,7 +3464,7 @@ End ILSTEPS_END.
     rewrite wunsigned_sub.
     - have /= := MAX1 _ ok_fd.
       move: (checked_prog ok_fd) => /=; rewrite /check_fd.
-      t_xrbindP=> _ _ _ _ /and4P [_ _ _ /ZleP /= ?] _ _ _ _.
+      t_xrbindP=> _ _ _ _ /and4P [_ _ _ /ZleP /= ?] _ _ _ _ _.
       by lia.
     have /= := wunsigned_range sp0; lia.
   Qed.
@@ -3202,9 +3497,9 @@ End ILSTEPS_END.
 
   Lemma Hopn : ∀ (xs : lvals) (t : assgn_tag) (o : sopn) (es : pexprs), Pi_r (Copn xs t o es).
   Proof using linear_ok enough_space.
-    move=> xs tag o es ii lbl lbli P li Q [/checked_iE [fd ok_fd] /=].
+    move=> xs tag o es ii lstk lbl lbli P li Q _ [/checked_iE [fd ok_fd] /=].
     t_xrbindP => /check_rexprsP [] qs -> chk_es /check_lexprsP[] ds -> chk_xs [??]; subst lbl li.
-    move=> D C s1 ls1 [M1 SC1 X1 hpc hfn hsp1 S1 MAX1].
+    move=> D C s1 ls1 [M1 SC1 X1 hpc hfn hsp1 S1 MAX1 hloops].
     rewrite (step_mix_ilsteps C) //; last by simpl_size; lia.
     rewrite -(bind_ret_r (iresult _)); apply xrutt_bind_iresult_left => /= ks2.
     rewrite /sem_sopn p_globs_nil; t_xrbindP => s2 vxs ves hes hex ok_s2 ?; subst ks2.
@@ -3228,7 +3523,7 @@ End ILSTEPS_END.
     have h: (wunsigned sp0 - max0 <= wunsigned (top_stack (emem s1)))%Z.
     + have /= := MAX1 _ ok_fd.
       move: (checked_prog ok_fd) => /=; rewrite /check_fd.
-      t_xrbindP=> _ _ _ _ /and4P [_ _ _ /ZleP /= ?] _ _ _ _.
+      t_xrbindP=> _ _ _ _ /and4P [_ _ _ /ZleP /= ?] _ _ _ _ _.
       by lia.
     rewrite wunsigned_sub; first by lia.
     move: (top_stack (emem s1)) h => sp.
@@ -3311,8 +3606,8 @@ End ILSTEPS_END.
 
   Lemma Hsyscall : ∀ (xs : lvals) (o : syscall_t) (es : pexprs), Pi_r (Csyscall xs o es).
   Proof using hliparams linear_ok enough_space.
-    move=> xs o es ii lbl lbli P li Q [/checked_iE [fd ok_fd] /= _] [??]; subst lbli li.
-    move=> D C s1 ls1 [M1 SC1 X1 hpc hfn hsp1 S1 MAX1].
+    move=> xs o es ii lstk lbl lbli P li Q _ [/checked_iE [fd ok_fd] /= _] [??]; subst lbli li.
+    move=> D C s1 ls1 [M1 SC1 X1 hpc hfn hsp1 S1 MAX1 hloops].
     rewrite (step_mix_ilsteps C) //; last by simpl_size; lia.
     rewrite -(bind_ret_r (iresult _)); apply xrutt_bind_iresult_left => /= ks2.
     rewrite /sem_syscall p_globs_nil; t_xrbindP => s2 ves hes.
@@ -3347,7 +3642,7 @@ End ILSTEPS_END.
       have h: (wunsigned sp0 - max0 <= wunsigned (top_stack (emem s1)))%Z.
       + have /= := MAX1 _ ok_fd.
         move: (checked_prog ok_fd) => /=; rewrite /check_fd.
-        t_xrbindP=> _ _ _ _ /and4P [_ _ _ /ZleP /= ?] _ _ _ _.
+        t_xrbindP=> _ _ _ _ /and4P [_ _ _ /ZleP /= ?] _ _ _ _ _.
         by lia.
       rewrite wunsigned_sub; first by lia.
       move: (top_stack (emem s1)) h => sp.
@@ -3359,68 +3654,79 @@ End ILSTEPS_END.
   Qed.
 
   Lemma Hassert : ∀ a : assertion, Pi_r (Cassert a).
-  Proof. by move => > [/checked_iE[]]. Qed.
+  Proof. by move => > _ [/checked_iE[]]. Qed.
 
-  Lemma sem_fexpr_bool P s1 ls1 ii e (b:bool) :
-    inv_c P s1 ls1 ->
+  Lemma sem_fexpr_bool lstk P s1 ls1 ii e (b:bool) :
+    inv_c lstk P s1 ls1 ->
     check_fexpr ii e = ok tt ->
     sem_pexpr (p_globs p) s1 e = ok (Vbool b) ->
     sem_fexpr (lvm ls1) (to_fexpr e) = ok (Vbool b).
   Proof using linear_ok.
-    rewrite p_globs_nil => -[M _ U _ _ _ _ _] /check_fexprP [] f ok_f ok_e.
+    rewrite p_globs_nil => -[M _ U _ _ _ _ _ _] /check_fexprP [] f ok_f ok_e.
     rewrite /to_fexpr ok_f.
     have [ ? /(match_mem_gen_sem_pexpr M) + /value_uinclE ?]:= sem_pexpr_uincl U ok_e; subst.
     apply: fexpr_of_pexprP ok_f.
   Qed.
 
-  Lemma post_c_post_ir P s1 ls1 ks2 ls2 :
-    post_c P (Sv.empty, s1) ls1 ks2 ls2 ->
-    post_ir P s1 ls1 ks2 ls2.
+  Lemma post_c_post_ir lstk P s1 ls1 ks2 ls2 :
+    post_c lstk P (Sv.empty, s1) ls1 ks2 ls2 ->
+    post_ir lstk P s1 ls1 ks2 ls2.
   Proof. case => -[] *; split => //. Qed.
 
-  Lemma inv_c_setpc P1 P2 ks1 ls1 pc:
-    inv_c P2 ks1 ls1 ->
+  Lemma inv_c_setpc lstk P1 P2 ks1 ls1 pc:
+    inv_c lstk P2 ks1 ls1 ->
     size P1 = pc ->
-    inv_c P1 ks1 (setcpc ls1 fn pc).
+    inv_c lstk P1 ks1 (setcpc ls1 fn pc).
   Proof. by case => *; split => //. Qed.
 
-  Lemma post_c_setpc P1 P2 ks1 ls1 ks2 ls2 pc:
-    post_c P2 ks1 ls1 ks2 ls2 ->
+  Lemma post_c_setpc lstk P1 P2 ks1 ls1 ks2 ls2 pc:
+    post_c lstk P2 ks1 ls1 ks2 ls2 ->
     size P1 = pc ->
-    post_c P1 ks1 ls1 ks2 (setcpc ls2 fn pc).
+    post_c lstk P1 ks1 ls1 ks2 (setcpc ls2 fn pc).
   Proof. case => hinv *; split => //; by apply: (inv_c_setpc hinv). Qed.
 
   Lemma Hif : ∀ (e : pexpr) (c1 c2 : cmd), Pc c1 → Pc c2 → Pi_r (Cif e c1 c2).
   Proof using linear_ok.
-    move => e c1 c2 ih1 ih2 ii lbl lbli P li Q hpre s1 ls1 hinv.
+    move => e c1 c2 ih1 ih2 ii lstk lbl lbli P li Q hbound hpre s1 ls1 hinv.
+    have [hbound1 hbound2] := loops_bound_i_if hbound.
     have := pre_i_if hpre (inv_c_lfn hinv) (inv_c_lpc hinv).
     move=> [lbl1] [lblc1] [lc1] [P1] [Q1] [lbl2] [lblc2] [lc2] [P2] [Q2] [chk_e hpre1 hpre2 ->].
     apply xrutt_bind_iresult_left => b /sem_cond_sem_pexpr hb.
     rewrite (sem_fexpr_bool hinv chk_e hb) /=; rewrite -(bind_ret_r (isem_cmd_ _ _ _ _)) => {hb}; case: b.
-    + have {}ih1:= ih1 _ _ _ _ _ hpre1 (Sv.empty, s1) (setcpc ls1 fn (size P1)) (inv_c_setpc hinv erefl).
+    + have {}ih1:= ih1 _ _ _ _ _ _ hbound1 hpre1 (Sv.empty, s1) (setcpc ls1 fn (size P1)) (inv_c_setpc hinv erefl).
       apply (xrutt_facts.xrutt_bind ih1) => ks2 ls2 hpost.
       by apply/xrutt.xrutt_Ret/post_c_post_ir/(post_c_setpc hpost); rewrite size_cat.
-    have {}ih2:= ih2 _ _ _ _ _ hpre2 (Sv.empty, s1) (setcpc ls1 fn (size P2)) (inv_c_setpc hinv erefl).
+    have {}ih2:= ih2 _ _ _ _ _ _ hbound2 hpre2 (Sv.empty, s1) (setcpc ls1 fn (size P2)) (inv_c_setpc hinv erefl).
     apply (xrutt_facts.xrutt_bind ih2) => ks2 ls2 hpost.
     by apply/xrutt.xrutt_Ret/post_c_post_ir/(post_c_setpc hpost); rewrite size_cat.
   Qed.
 
-  Lemma Hfor : ∀ (v : var_i) (dir : expr.dir) (lo hi : pexpr) (c : cmd), Pc c → Pi_r (Cfor v (dir, lo, hi) c).
-  Proof. by move => > _ > [/checked_iE[]]. Qed.
+  Lemma Hfor_repeat :
+    forall (e : pexpr) (c : cmd), Pc c -> Pi_r (Cfor (FIrepeat e) c).
+  Proof.
+  Admitted. (* TODO_HWLOOP: P9 *)
+
+  Lemma Hfor : forall (fi : for_iteration) (c : cmd), Pc c -> Pi_r (Cfor fi c).
+  Proof.
+    move=> [v dir lo hi | e] c hc; last exact: Hfor_repeat.
+    by move=> > _ [/checked_iE[]].
+  Qed.
 
   Lemma Hwhile : ∀ (a : expr.align) (c : cmd) (e : pexpr) (info : instr_info) (c' : cmd),
       Pc c → Pc c' → Pi_r (Cwhile a c e info c').
   Proof using linear_ok.
-    move=> al c1 e iiw c2 ih1 ih2 ii lbl lbli P li Q hpre s1 ls1 hinv.
+    move=> al c1 e iiw c2 ih1 ih2 ii lstk lbl lbli P li Q hbound hpre s1 ls1 hinv.
+    have [hbound1 hbound2] := loops_bound_i_while hbound.
+    clear hbound.
     have := pre_i_while hpre (inv_c_lfn hinv) (inv_c_lpc hinv).
     move=> [lbl1] [lblc1] [lc1] [P1] [Q1] [lbl2] [lblc2] [lc2] [P2] [Q2] [chk_e hpre1 hpre2 ->] {hpre}.
     rewrite /= /isem_while_loop.
-    pose inv_w ks2 ls2 := exists P, post_c P (Sv.empty, s1) ls1 ks2 ls2.
+    pose inv_w ks2 ls2 := exists P, post_c lstk P (Sv.empty, s1) ls1 ks2 ls2.
     have : inv_w (Sv.empty, s1) ls1 by exists P; split.
     move: (Sv.empty, s1) {-2}ls1 => ks1' ls1'.
     apply: xrutt_facts.xrutt_iter => {}ks1' {}ls1' [P' hpost1].
     rewrite /isem_while_round.
-    have {}ih1:= ih1 _ _ _ _ _ hpre1 ks1' (setcpc ls1' fn (size P1)) (post_c_inv_c (post_c_setpc hpost1 erefl)).
+    have {}ih1:= ih1 _ _ _ _ _ _ hbound1 hpre1 ks1' (setcpc ls1' fn (size P1)) (post_c_inv_c (post_c_setpc hpost1 erefl)).
     apply (xrutt_facts.xrutt_bind ih1) => ks2 ls2 hpost2.
     apply xrutt_bind_iresult_left => b /sem_cond_sem_pexpr he.
     have [-> {}hpre2 {he}] :
@@ -3437,7 +3743,7 @@ End ILSTEPS_END.
     case: b hpre2 => hpre2; last first.
     + apply/xrutt.xrutt_Ret;constructor.
       by apply/post_c_post_ir /(post_c_setpc hpost2'); rewrite size_cat.
-    have {}ih2:= ih2 _ _ _ _ _ (hpre2 erefl) ks2 (setcpc ls2 fn (size P2)) (post_c_inv_c (post_c_setpc hpost2 erefl)).
+    have {}ih2:= ih2 _ _ _ _ _ _ hbound2 (hpre2 erefl) ks2 (setcpc ls2 fn (size P2)) (post_c_inv_c (post_c_setpc hpost2 erefl)).
     apply (xrutt_facts.xrutt_bind ih2) => ks3 ls3 hpost3.
     apply/xrutt.xrutt_Ret;constructor.
     exists (P2 ++ lc2); apply: post_c_trans hpost2' hpost3.
@@ -3550,7 +3856,7 @@ End ILSTEPS_END.
 
   Lemma Hcall : ∀ (xs : lvals) (f : funname) (es : pexprs), Pi_r (Ccall xs f es).
   Proof using hliparams linear_ok sp0_le enough_space.
-    move=> xs f es ii lbl lbli P li Q hpre s1 ls1 hinv.
+    move=> xs f es ii lstk lbl lbli P li Q hbound hpre s1 ls1 hinv.
     have := pre_i_call hpre (inv_c_lfn hinv) (inv_c_lpc hinv).
     move=> [fd] [fd'] [/negbTE fn'_neq_fn ok_fd ok_fd' ok_ra ok_align /ZleP ok_max D].
     set rastack_before := is_RAstack_None_call _.
@@ -3571,7 +3877,10 @@ End ILSTEPS_END.
     have f_not_export : ~~ fn_is_export p' f.
     - by rewrite /fn_is_export ok_lfd' /lfd' /= (negbTE ok_ra).
     move: (checked_prog ok_fd') => /=; rewrite /check_fd /frame_size.
-    t_xrbindP => chk_body ok_to_save _ _ ok_stk_sz ok_ret_addr ok_ra_veneer ok_save_stack _.
+    t_xrbindP => chk_body ok_to_save _ _ ok_stk_sz ok_loop ok_ret_addr ok_ra_veneer ok_save_stack _.
+    have hbound_f : loops_bound_fd lstk fd'.
+    + move: ok_loop => /andP [/ZleP hpos _].
+      exact: loops_bound_i_call ok_fd' hpos hbound.
     have lbl_valid : (fn, lbl) \in (label_in_lprog p').
     - apply: (label_in_lfundef _ C).
       rewrite /label_in_lcmd /=.
@@ -3584,7 +3893,7 @@ End ILSTEPS_END.
     rewrite /is_init_state_ok /initialize_funcall /= ok_fd' /=.
     move=> [] /map_errP; t_xrbindP => z /map_errP; t_xrbindP.
     move=> /andP [sp_aligned T] m /map_errP ok_m _ _ {z}.
-    case: hinv => M SC1 X hpc hfn hsp S MAX.
+    case: hinv => M SC1 X hpc hfn hsp S MAX hloops.
     (* FIXME : the test corresponding to ok_save_stack seems to be not used in the proof.
                can we remove it ? *)
     move: ok_stk_sz sp_aligned {ok_save_stack}.
@@ -3622,12 +3931,16 @@ End ILSTEPS_END.
     set o := Some ((fn, lbl), P', (size P + size before).+1).
     set s := (top_stack (emem s1) - wrepr Uptr sz)%R.
     have [m' [vm' [hmatch hvm'_rsp heq_vm' hvalue_of hpres_m1_m' U h2]]] : exists m' vm',
-      let ls := of_estate (with_vm (to_estate ls1) vm2_b) fn (size P + size before) in
+      let ls :=
+        of_estate (with_vm (to_estate ls1) vm2_b) (lloops ls1) fn
+          (size P + size before)
+      in
       let ls' :=
         {|
           lscs := lscs ls1;
           lmem := m';
           lvm := vm';
+          lloops := lloops ls1;
           lfn := f;
           lpc := 1;
         |}
@@ -3641,7 +3954,7 @@ End ILSTEPS_END.
         & eval_instr p' licall ls = ok ls'
       ].
     + rewrite /eval_instr /= /ra /get_label_after_pc /setpc /=.
-      set ls1_ := (of_estate _ _ _).
+      set ls1_ := (of_estate _ _ _ _).
       have -> /= : find_instr p' (lnext_pc ls1_) = Some {| li_ii := ii; li_i := linear.Llabel ExternalLabel lbl |}.
       + rewrite /lnext_pc; assert (h := find_instr_skip C).
         have h1 := h ls1_ (size before + 1) erefl.
@@ -3772,6 +4085,8 @@ End ILSTEPS_END.
       + move=> fd''; rewrite ok_fd' => -[?]; subst fd''.
         rewrite (negbTE ok_ra).
         by move: (MAX _ ok_fd) ok_max sp0_le => /=; lia.
+      + move=> fd''; rewrite ok_fd' => -[?]; subst fd''.
+        by rewrite /= hloops; exact: hbound_f.
       exists (lfd_body lfd'.2), (sf_return_address (f_extra fd')), o, s, [::]; split => //.
       + rewrite -/ra /=.
         move=> x; rewrite Vm.setP; case: eqP => [<- | hne].
@@ -3787,7 +4102,7 @@ End ILSTEPS_END.
       by rewrite (negbTE ok_ra).
     move=> ks2 ls2; rewrite /EPostRel /= /postF => hpost.
     have /= := hpost _ _ _ _ _ C' hraof hvalue_of sp_call is_saved_of.
-    move=> [hscs' hvalid hsub_vm' heq_vm [hfn2 hpc2] hstable hpres hmatch' U' {hpost}].
+    move=> [hscs' hvalid hsub_vm' heq_vm [hfn2 hpc2] hstable hpres hmatch' U' hloops2 {hpost}].
     rewrite /check_call /= hfn2 hpc2 !eqxx /=.
     set ts := top_stack (M := Memory.M) s1.
     have vm2'_rsp:
@@ -3852,7 +4167,8 @@ End ILSTEPS_END.
       move: x_notin_k x_neq_rsp hsubk; rewrite /writefun_RA ok_fd' /ra_undef /ra_vm /ra /Stmp /=; clear.
       by case: sf_return_address => [ | r ? | [ r | ] ???] /=; SvD.fsetdec.
     + by etransitivity; eauto.
-    by etransitivity; [exact: U | exact: U'].
+    + by etransitivity; [exact: U | exact: U'].
+    by rewrite hloops2 /= hloops.
   Qed.
 
   Lemma linear_cP c : Pc c.
@@ -4278,7 +4594,7 @@ Qed.
       case: e1 t1 e2 t2 => [ [fn1 fs1] | e1] t1 [ [fn2 fs2] | e2] t2 //=.
       by case: mfun1 => // ?; case: mfun1.
     move: R1 R2 d1 d2 hpreF.
-    move=> _ _ [fn s1] [_ t1] [<-] /= => hscs M hfn S MAX.
+    move=> _ _ [fn s1] [_ t1] [<-] /= => hscs M hfn S MAX hLB.
     move=> [body] [ra] [lret] [sp] [callee_saved] []hlin hisra X hvalofra hcaller hpc hissp hiscalleesaved wf_to_save ok_m0.
     rewrite /isem_fun_body.
     case ok_fd : get_fundef => [fd | ] /=; last first.
@@ -4296,7 +4612,7 @@ Qed.
     move: heq; rewrite /initialize_funcall; t_xrbindP => /andP [] rsp_aligned valid_rsp m1' /map_errP ok_m1' ?; subst s'.
     have A := alloc_stackP ok_m1'.
     move: (checked_prog ok_fd); rewrite /check_fd /=.
-    t_xrbindP => chk_body ok_to_save _ _ ok_stk_sz ok_ret_addr ok_ra_veneer ok_save_stack _.
+    t_xrbindP => chk_body ok_to_save _ _ ok_stk_sz ok_loop ok_ret_addr ok_ra_veneer ok_save_stack _.
     case/and4P: ok_stk_sz => /lezP stk_sz_pos /lezP stk_extra_sz_pos /ltzP frame_noof /lezP stk_frame_le_max.
     have ? : fd' = (linear_fd fn fd).2.
     - have := get_fundef_p' ok_fd.
@@ -4309,6 +4625,11 @@ Qed.
     rewrite /finalize_funcall /ra_valid => {ra}.
 
     have ih := @linear_cP fn (f_body fd).
+    have hbody_bound : loops_bound_c p (lloops t1) (f_body fd).
+    + move: ok_loop => /andP [_ /ZleP hle].
+      exact: loops_bound_le (hLB fd ok_fd) hle.
+    have {}ih :=
+      fun lbl lblc P lc Q => ih (lloops t1) lbl lblc P lc Q hbody_bound.
     case EQ: sf_return_address ok_to_save ok_callee_saved ok_save_stack ok_ret_addr X ok_lret ih ok_sp
       =>
       /= [ | ra ? | ra_call ra_return rastack ? ]
@@ -4338,7 +4659,7 @@ Qed.
           rewrite top_stack_after_aligned_alloc.
           2: exact: is_align8.
           by rewrite stk_sz_0 stk_extra_sz_0 -addE add_0.
-        have /ih{}ih : inv_c fn [::] ks1.2 t1.
+        have /ih{}ih : inv_c fn (lloops t1) [::] ks1.2 t1.
         + split => //=.
           + by apply: mm_alloc hle M ok_m1'.
           + apply: vm_uincl_kill_vars_set_incl X => //.
@@ -4359,7 +4680,7 @@ Qed.
           rewrite /frame_size EQ /= stk_sz_0 stk_extra_sz_0 /= -addE add_0.
           move=> [_ [-> ?]]; lia.
         apply: (xrutt_facts.xrutt_bind ih).
-        move=> ks2 ls2 [] [] M2 SC2 X2 hpc2 hfn2 RSP2 S2 Max_sub2 hdisj2 hsub2 K2 hvalid hstable H2 U2.
+        move=> ks2 ls2 [] [] M2 SC2 X2 hpc2 hfn2 RSP2 S2 Max_sub2 hloops2 hdisj2 hsub2 K2 hvalid hstable H2 U2.
         rewrite mix_ilsteps_0; last first.
         + rewrite /handle_call_cond /in_fn /endpc.
           by rewrite if_arg hfn2 hpc2 eqxx ok_fd' /= eqxx; case: ifP.
@@ -4431,7 +4752,7 @@ Qed.
         set ls1 := (setpc _ _).
         have hle: (wunsigned (top_stack (emem s1)) <= wunsigned (top_stack m0))%Z.
         + by have := ok_m0; rewrite EQ /= => <-; apply Z.le_refl.
-        have /ih{}ih : inv_c fn P ks1'.2 ls1.
+        have /ih{}ih : inv_c fn (lloops t1) P ks1'.2 ls1.
         + split => //=.
           + by apply: mm_alloc hle M ok_m1'.
           + apply: (vm_uincl_after_alloc_stack X EQ _ hgetrsp ok_m1').
@@ -4466,7 +4787,7 @@ Qed.
           have hrange2 := [elaborate wunsigned_range (top_stack (emem s1))].
           by lia.
         apply: (xrutt_facts.xrutt_bind ih).
-        move=> ks2 ls2 [] [] M2 SC2 X2 hpc2 hfn2 RSP2 S2 Max_sub2 hdisj2 hsub2 K2 hvalid hstable H2 U2.
+        move=> ks2 ls2 [] [] M2 SC2 X2 hpc2 hfn2 RSP2 S2 Max_sub2 hloops2 hdisj2 hsub2 K2 hvalid hstable H2 U2.
         apply xrutt_bind_iresult_left; t_xrbindP => _ + <- /=.
         move=> /andP [] /Sv_memP saved_stack_not_written _.
         apply xrutt_bind_iresult_left; t_xrbindP =>  /stack_stableP SS.
@@ -4640,7 +4961,7 @@ Qed.
         rewrite -hfn (sem_fopns_args_mix_ilsteps ok_body') // -/vrspi -/to_save; last first.
         + by rewrite /cmd_push_to_save /push_to_save size_map.
         rewrite hsem_push bind_ret_l.
-        set ls2 := (of_estate (with_mem _ _) _ _) => {hsem_push}.
+        set ls2 := (of_estate (with_mem _ _) _ _ _) => {hsem_push}.
         rewrite hfn (mix_ilsteps_split_handle_call_cond (P:=P) (lc:=lbody) _ ok_body); last by simpl_size; lia.
         have /ih{}ih : pre_c fn (f_body fd) 1 lbl P lbody Q.
         + split => //.
@@ -4649,7 +4970,7 @@ Qed.
         have vm2'_get_rsp : get_var vm2' vrsp = ok (Vword top).
         + rewrite -(get_var_eq_ex _ _ hvm2') //.
           by move=> /Sv.singleton_spec h; apply hneq_vtmp2_vrsp; rewrite h.
-        have /ih{}ih : inv_c fn P (Sv.empty, s2).2 ls2.
+        have /ih{}ih : inv_c fn (lloops t1) P (Sv.empty, s2).2 ls2.
         + split => //.
           + by apply: mm_alloc hle M3' ok_m1'.
           + apply: (vm_uincl_after_alloc_stack X EQ _ _ ok_m1').
@@ -4688,7 +5009,7 @@ Qed.
           have hrange2 := [elaborate wunsigned_range (top_stack (emem s1))].
           by lia.
         apply (xrutt_facts.xrutt_bind ih).
-        move=> ks4 ls4 [] [] M4 SC4 X4 hpc4 hfn4 RSP4 S4 Max_sub4 hdisj4 hsub4 K4 hvalid hstable H4 U4.
+        move=> ks4 ls4 [] [] M4 SC4 X4 hpc4 hfn4 RSP4 S4 Max_sub4 hloops4 hdisj4 hsub4 K4 hvalid hstable H4 U4.
         apply xrutt_bind_iresult_left; t_xrbindP => _ _ <- /=.
         apply xrutt_bind_iresult_left; t_xrbindP =>  /stack_stableP SS.
         rewrite (mix_ilsteps_split_handle_call_cond (P:=P ++ lbody) (lc:=Q) _ ok_body); last by simpl_size; lia.
@@ -4882,7 +5203,7 @@ Qed.
       have hrsp: (set_RSP p m1' (kill_vars (ra_undef fd var_tmps) s1)).[vrsp] = Vword (top_stack m1').
       + by rewrite Vm.setP_eq vm_truncate_val_eq.
 
-      have /ih{}ih : inv_c fn [::P] ks1.2 t1.
+      have /ih{}ih : inv_c fn (lloops t1) [::P] ks1.2 t1.
       + split => //.
         + have hle: (wunsigned (top_stack (emem s1)) <= wunsigned (top_stack m0))%Z.
           + by have := MAX _ ok_fd; rewrite EQ /=; lia.
@@ -4915,7 +5236,7 @@ Qed.
         by lia.
       rewrite (mix_ilsteps_split_handle_call_cond (P:=[::P]) (lc:=lbody) _ ok_body); last by simpl_size; lia.
       apply (xrutt_facts.xrutt_bind ih).
-      move=> ks2 ls2 [] [] M2 SC2 X2 hpc2 hfn2 RSP2 S2 Max_sub2 hdisj2 hsub2 K2 hvalid hstable H2 U2.
+      move=> ks2 ls2 [] [] M2 SC2 X2 hpc2 hfn2 RSP2 S2 Max_sub2 hloops2 hdisj2 hsub2 K2 hvalid hstable H2 U2.
       apply xrutt_bind_iresult_left; t_xrbindP => _ + <- /=.
       move=> /and3P [] free_ra _ _.
       apply xrutt_bind_iresult_left; t_xrbindP =>  /stack_stableP SS.
@@ -5021,7 +5342,8 @@ Qed.
       have [mi [hsemi hreadi Mi Hi Ui]] :
         exists mi, [/\
           mix_ilsteps p' (pc_between_c fn [:: P1] P2) t1 ≈
-            Ret (of_estate (with_mem (to_estate t1) mi) fn (size (P1 :: P2))),
+            Ret (of_estate (with_mem (to_estate t1) mi) (lloops t1) fn
+                  (size (P1 :: P2))),
           read mi Aligned rsp Uptr = ok retptr,
           match_mem_gen (top_stack m0) s1 mi,
           preserved_metadata s1 (lmem t1) mi &
@@ -5096,8 +5418,8 @@ Qed.
           by case: (ra_call) => [?|] /=; rewrite orbF; apply/eqP; lia.
       set s1' := {| escs := _ |}.
       set ks1 := (Sv.empty, s1').
-      set t1' := (of_estate _ _ _).
-      have /ih{}ih : inv_c fn (P1::P2) ks1.2 t1'.
+      set t1' := (of_estate _ _ _ _).
+      have /ih{}ih : inv_c fn (lloops t1) (P1::P2) ks1.2 t1'.
       + split => //.
         + have hle: (wunsigned (top_stack (emem s1)) <= wunsigned (top_stack m0))%Z.
           + by have := MAX _ ok_fd; rewrite EQ /=; lia.
@@ -5130,7 +5452,7 @@ Qed.
         by lia.
       rewrite (mix_ilsteps_split_handle_call_cond (P:=P1::P2) (lc:=lbody) _ ok_body); last by simpl_size;lia.
       apply (xrutt_facts.xrutt_bind ih).
-      move=> ks2 ls2 [] [] M2 SC2 X2 hpc2 hfn2 RSP2 S2 Max_sub2 hdisj2 hsub2 K2 hvalid hstable H2 U2.
+      move=> ks2 ls2 [] [] M2 SC2 X2 hpc2 hfn2 RSP2 S2 Max_sub2 hloops2 hdisj2 hsub2 K2 hvalid hstable H2 U2.
       apply xrutt_bind_iresult_left; t_xrbindP => _ + <- /=.
       move=> /and3P [] free_ra _ _.
       apply xrutt_bind_iresult_left; t_xrbindP =>  /stack_stableP SS.
@@ -5145,7 +5467,8 @@ Qed.
       have [vmf hsemf eq_vmf]:
         exists2 vmf,
           (mix_ilsteps p' (pc_between_c fn (P1 :: P2 ++ lbody) Q) ls2) ≈
-            Ret (of_estate (with_vm (to_estate ls2) vmf) caller pc.+1) &
+            Ret (of_estate (with_vm (to_estate ls2) vmf) (lloops ls2) caller
+                   pc.+1) &
           (lvm ls2).[vrsp <- Vword (sp_alloc_ra rsp (fd.(f_extra).(sf_return_address)))]
             =[\ sv_of_option ra_return] vmf.
       + have ok_rsp2: (lvm ls2).[vrsp] = Vword rsp.
@@ -5338,14 +5661,15 @@ Qed.
 
   Context (callee_saved_not_arr : forall x, Sv.In x callee_saved -> ~is_arr_var x).
 
-  Lemma linear_exportcall_mixP gd fn :
+  Lemma linear_exportcall_mixP gd fn (lps : seq pointer) :
+    loops_bound_f fn lps ->
     wkequiv_io
       (lin_pre gd fn)
       (isem_exportcall_check var_tmps p gd fn)
-      (mix_ilsem_exportcall p' fn)
+      (fun ls => mix_ilsem_exportcall p' fn ls lps)
       (lin_post fn).
   Proof using hliparams var_tmps_not_magic linear_ok callee_saved_not_arr.
-    move=> s ls; rewrite /lin_pre /lin_post.
+    move=> hLB s ls; rewrite /lin_pre /lin_post.
     rewrite /isem_exportcall_check /mix_ilsem_exportcall.
     case ok_fd: get_fundef => [fd | ] /=; last first.
     + rewrite bind_throw => _.
@@ -5366,7 +5690,7 @@ Qed.
     set max0 := fd.(f_extra).(sf_stk_max).
     have enough_space : (0 <= max0 <= wunsigned sp0)%Z.
     + have := checked_prog ok_fd.
-      rewrite /check_fd; t_xrbindP=> _ _ _ _ ok_stk_sz _ _ _ _.
+      rewrite /check_fd; t_xrbindP=> _ _ _ _ ok_stk_sz _ _ _ _ _.
       case/and4P: ok_stk_sz => /ZleP stk_sz_pos /ZleP stk_extra_sz_pos /ZltP frame_noof /ZleP stk_frame_le_max.
       rewrite /max0 /sp0; split.
       + by have := frame_size_bound stk_sz_pos stk_extra_sz_pos; lia.
@@ -5389,7 +5713,7 @@ Qed.
       by lia.
     have sp0_top : (wunsigned sp0 <= wunsigned (top_stack (emem s)))%Z.
     + have := checked_prog ok_fd.
-      rewrite /check_fd; t_xrbindP=> _ _ _ _ ok_stk_sz _ _ _ _.
+      rewrite /check_fd; t_xrbindP=> _ _ _ _ ok_stk_sz _ _ _ _ _.
       case/and4P: ok_stk_sz => /ZleP stk_sz_pos /ZleP stk_extra_sz_pos /ZltP frame_noof /ZleP stk_frame_le_max.
       rewrite /sp0 /align_top_stack /align_top.
       have hass := alloc_stackP ok_m1.
@@ -5411,7 +5735,9 @@ Qed.
     + by rewrite /is_sp_for_call; exists fd => //; rewrite Export.
     have ? : is_callee_saved_of fn [seq i.1 | i <- sf_to_save (f_extra fd)].
     + by rewrite /is_callee_saved_of; exists fd => //; rewrite Export.
-    have hpreF : preF s sp0 max0 fn fn s (ls_export_initial (escs ls) (emem ls) (evm ls) fn).
+    have hpreF :
+      preF s sp0 max0 fn fn s
+        (ls_export_initial (escs ls) (emem ls) (evm ls) lps fn).
     + split => //.
       + by move=> pr ->.
       + move=> fd'; rewrite ok_fd => -[?]; subst fd'.
@@ -5421,7 +5747,7 @@ Qed.
         rewrite /align_top_stack /align_top -(alloc_stack_top_stack ok_m1).
         have /= habove := (alloc_stackP ok_m1).(ass_above_limit).
         have := checked_prog ok_fd.
-        rewrite /check_fd; t_xrbindP => _ _ _ _ ok_stk_sz _ _ _ _.
+        rewrite /check_fd; t_xrbindP => _ _ _ _ ok_stk_sz _ _ _ _ _.
         case/and4P: ok_stk_sz => /= /ZleP stk_sz_pos /ZleP stk_extra_sz_pos /ZltP frame_noof /ZleP stk_frame_le_max.
         rewrite wunsigned_add; first by lia.
         have := [elaborate (wunsigned_range (top_stack m1))].
@@ -5441,7 +5767,7 @@ Qed.
      hpost
         (lfd_body (linear_fd fn fd).2) RAnone None (top_stack (emem s))
         [seq i.1 | i <- sf_to_save (f_extra fd)]].
-    move=> SC2 hvalid2 K2 X2 hpc2 hstable2 hpres2 M2 U2.
+    move=> SC2 hvalid2 K2 X2 hpc2 hstable2 hpres2 M2 U2 hloops2.
     apply xrutt_bind_iresult_left; t_xrbindP => /Sv.subset_spec ok_callee_saved.
     have -> /=: (all (λ x : var, value_eqb ls.[x] (lvm ls2).[x]) (Sv.elements callee_saved)).
     + have : (evm ls) =[callee_saved] (lvm ls2).
@@ -5453,7 +5779,9 @@ Qed.
       move=> heq; apply/allP => x /Sv_elemsP hx; rewrite heq // value_eqb_refl //.
       move: (lvm ls2).[x] (Vm.getP (lvm ls2) x) (callee_saved_not_arr hx) => [] //.
       by move=> ?? /compat_valE; rewrite /is_arr_var; case: vtype.
-    rewrite bind_ret_l; apply xrutt.xrutt_Ret; split => //.
+    have eq_loops : lloops ls2 == lps by rewrite hloops2 /=.
+    rewrite bind_ret_l /= eq_loops /= bind_ret_l.
+    apply xrutt.xrutt_Ret; split => //.
     + have := K2 vrsp; rewrite Vm.setP_eq /= cmp_le_refl /sp_alloc_ra /= => ?.
       by apply get_word_uincl_eq => //=; rewrite lp_rspE.
     + by move: M2; rewrite /match_mem -(ss_top_stack hstable2).
@@ -5470,20 +5798,22 @@ Qed.
       rewrite /killed_by_exit Sv_mem_add /=.
       case: eqP => [ | _]; last by move /Sv_memP: r_not_saved => /negbTE ->.
       have := checked_prog ok_fd.
-      rewrite /check_fd; t_xrbindP => _ _ _ _ _ + _ _ _ /= heq.
+      rewrite /check_fd; t_xrbindP => _ _ _ _ _ _ + _ _ _ /= heq.
       by rewrite Export -heq => /sv_of_listP.
     move=> res; apply: (get_var_is_uincl_on vm2_vmo).
     by move=> x hx; apply/Sv_memP/sv_of_listP/in_map; exists x.
   Qed.
 
-  Lemma linear_exportcallP gd fn :
+  Lemma linear_exportcallP gd fn (lps : seq pointer) :
+    loops_bound_f fn lps ->
     wkequiv_io
       (lin_pre gd fn)
       (isem_exportcall_check var_tmps p gd fn)
-      (ilsem_exportcall p' fn)
+      (fun ls => ilsem_exportcall p' fn ls lps)
       (lin_post fn).
   Proof using hliparams var_tmps_not_magic linear_ok callee_saved_not_arr.
-  have wlin := [elaborate linear_exportcall_mixP] gd fn.
+  move=> hLB.
+  have wlin := [elaborate linear_exportcall_mixP] gd fn lps hLB.
   have wmix := [elaborate mix_ilsem_exportcall_ilsem_exportcall p' fn ].
   apply: (wkequiv_io_trans
     (rE23 := EqRels)
@@ -5491,7 +5821,7 @@ Qed.
     _ _ wlin).
   - by move=> i1 i3 ?; exists i3.
   - by move=> i1 i2 _ o1 o3 _ <- [?? <-].
-  by move=> s _ <-; apply: (xrutt_EqRels _ (wmix _)).
+  by move=> s _ <-; apply: (xrutt_EqRels _ (wmix _ lps)).
   Qed.
 
 End PROOF.
