@@ -1098,14 +1098,13 @@ Lemma wrequiv_sem_bound_repeat (P : rel_c) e1 e2 :
     eq.
 Proof.
   move=> hbound s1 s2 lh1 hP; rewrite /sem_fi /sem_pexpr_int.
-  t_xrbindP => iz v hv hvz hlt <-.
+  t_xrbindP => iz v hv hvz <-.
   have [] /= := hbound s1 s2 [::v] hP.
   + by rewrite /= hv.
   move=> vs2; t_xrbindP => v2 hv2 <-; move=> hforall.
   have /List_Forall2_inv [hu _] := hforall.
   rewrite hv2 /=.
   have [_ -> <-] := wrequiv_to_int hu hvz.
-  rewrite /= hlt /=.
   by exists (ziota 0 iz).
 Qed.
 

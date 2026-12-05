@@ -205,8 +205,8 @@ Opaque eval_jump.
     by move=> [<-] /=.
   + by move=> f; t_xrbindP=> _ _ _ _ _ _ _ <- /=.
   move=> w [i e] l; t_xrbindP=> _ _ [k ks] _ /=.
-  t_xrbindP=> vm' _ c x _ _.
-  case: c.
+  t_xrbindP=> vmk hvmk b v vm' hvm' hv hb.
+  case: b hvm' hb => hvm' hb.
   + by move=> /eval_jump_mem_eq /= <-; case: w.
   by move=> [<-]; case: w.
 Transparent eval_jump.

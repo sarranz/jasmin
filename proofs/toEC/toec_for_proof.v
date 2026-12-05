@@ -187,18 +187,51 @@ Proof using Hp.
   }
 Qed.
 
-(* The target loop [for r = 0 to e] succeeds when the count is at most 0,
-   while the source [repeat e] fails, so the success of [p'] does not imply
-   that of [p]. *)
 Lemma toec_for_repeat_case X ii e c c' :
   ~~ Sv.mem (v_var (fresh_repeat_counter fresh_var_ident ii)) X ->
+  Sv.Subset (read_e e) X ->
   wequiv_rec p' p ev ev eq_spec (st_eq_on X) c' c (st_eq_on X) ->
   wequiv_rec p' p ev ev eq_spec (st_eq_on X)
     [:: MkI ii (Cfor (FIrange (fresh_repeat_counter fresh_var_ident ii)
                          UpTo (Pconst 0) e) c')]
     [:: MkI ii (Cfor (FIrepeat e) c)]
     (st_eq_on X).
-Proof. Admitted. (* TODO_HWLOOP: toec_for repeat *)
+Proof using Hp.
+  move=> hr he hc; rewrite /wequiv_rec /wequiv /isem_cmd_ /=.
+  apply wkequiv_bind with (st_eq_on X); last by apply wkequiv_ret.
+  apply wkequiv_read with eq.
+  + apply wkequiv_iresult.
+    move=> s1 s2 rn hst.
+    have hsub : Sv.Subset (read_es [:: e]) X.
+    + by rewrite read_es_cons /read_es /=; clear -he; SvD.fsetdec.
+    rewrite /sem_fi /sem_pexpr_int eq_globs.
+    t_xrbindP => vlo v0 hv0 hvlo vhi v hv hvhi <-.
+    have hF : sem_pexprs (wdb := true) (p_globs p) s1 [:: e] = ok [:: v].
+    + by rewrite /= hv.
+    have [vs hvs ?] :=
+      st_eq_on_pexprs (gs := p_globs p) (wdb := true) (V := X) (es := [:: e])
+        hsub (i1 := s1) (i2 := s2) (o1 := [:: v]) hst hF.
+    subst vs.
+    move: hvs; rewrite /=; t_xrbindP => v2 hv2 ?; subst v2.
+    move: hv0 hvlo => /= [<-] /= [<-].
+    eexists.
+    + by rewrite hv2 /= hvhi.
+    have h := wrange_UpTo_ziota 0 vhi; rewrite /wrange !Z.sub_0_r in h.
+    by rewrite Z.sub_0_r; exact h.
+  move=> rn _ <-.
+  elim: rn => /= [| j js hrec].
+  + by apply wkequiv_ret.
+  apply wkequiv_bind with (st_eq_on X).
+  + apply wkequiv_iresult => s1 s2 s1' [hscs hmem hvm] /= hw.
+    exists s2 => //.
+    split.
+    + by rewrite -hscs (write_var_scsP hw).
+    + by rewrite -hmem (write_var_memP hw).
+    move=> el hel; rewrite (write_getP_neq _ hw) ?hvm //.
+    apply/negP => /eqP heq.
+    by move: hr; rewrite heq (introT (Sv_memP _ _) hel).
+  by apply: wkequiv_bind hrec.
+Qed.
 
 Lemma toec_for_body : forall c, Pc c.
 Proof using Hp.
@@ -264,6 +297,7 @@ Proof using Hp.
     t_xrbindP => ir' c' hc'.
     t_xrbindP => Hassert /= <- <-.
     apply toec_for_repeat_case => //.
+    + by rewrite /= !read_eE in HV; SvD.fsetdec.
     apply Hc => //; SvD.fsetdec.
   }
   { move=> a c1 e ii' c2 Hc1 Hc2 ii V HV i /=.

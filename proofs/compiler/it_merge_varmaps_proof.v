@@ -236,31 +236,31 @@ Qed.
 
 Lemma rloopP sz ii c K n D O :
   rloop (check_instr sz) ii c K n D = ok O ->
-  exists D' D1,
-    [/\ Sv.Subset D D'
-      , check_cmd sz D' c = ok D1
-      , O = Sv.union D1 K
-      & Sv.Subset O D'].
+  exists D1,
+    [/\ Sv.Subset D O
+      , check_cmd sz O c = ok D1
+      & Sv.Subset (Sv.union D1 K) O].
 Proof.
   elim: n D => // n ih D /=; t_xrbindP => D1 h1.
   case: (equivP idP (Sv.subset_spec _ _)) => d.
-  - by move=> [<-]; exists D, D1; split.
-  move=> /ih [D' [D2 [hsub hch -> hle]]].
-  exists D', D2; split => //.
+  - move=> [<-]; exists D1; split; first by clear; SvD.fsetdec.
+    + exact: h1.
+    exact: d.
+  move=> /ih [D2 [hsub hch hle]].
+  exists D2; split => //.
   by move: hsub; clear; SvD.fsetdec.
 Qed.
 
 Lemma check_instr_r_CrepeatP sz ii e c I O :
   check_instr_r sz ii I (Cfor (FIrepeat e) c) = ok O ->
-  exists D D1,
+  exists D1,
     [/\ check_e ii I e = ok tt
-      , Sv.Subset I D
-      , check_cmd sz D c = ok D1
-      , O = Sv.union D1 (loop_kill e)
-      & Sv.Subset O D].
+      , Sv.Subset I O
+      , check_cmd sz O c = ok D1
+      & Sv.Subset (Sv.union D1 (loop_kill e)) O].
 Proof.
   rewrite /check_instr_r /=; t_xrbindP => he /rloopP.
-  by move=> [D [D1 [hsub hch -> hle]]]; exists D, D1.
+  by move=> [D1 [hsub hch hle]]; exists D1.
 Qed.
 
 Remark vrvs_vars vs xs :
@@ -654,7 +654,7 @@ Proof using mvp_not_written.
   rewrite /=; move: hW hsub2 hk1; clear; SvD.fsetdec.
 Qed.
 
-Lemma merge_varmaps_repeat_loopP e c D D1 t0 w rn :
+Lemma merge_varmaps_repeat_loopP e c D D1 t0 rn :
   Pc c ->
   Sv.Subset (write_c c) W ->
   Sv.Subset (loop_kill e) W ->
@@ -667,27 +667,25 @@ Lemma merge_varmaps_repeat_loopP e c D D1 t0 w rn :
          & Sv.Subset kt.1 (write_i (Cfor (FIrepeat e) c))])
     (it_sems_core.isem_for_loop
        (it_sems_core.isem_i_body (sem_F:=sem_F1)) p global_data None c
-       (w :: rn))
+       rn)
     (it_sems_one_varmap.isem_repeat_loop
        (it_sems_one_varmap.isem_i var_tmps (sem_F:=sem_F2)) p
-       (loop_kill e) c (w :: rn))
+       (loop_kill e) c rn)
     (fun _ _ s2 kt2 =>
-       [/\ merged_vmap_inv (Sv.union D1 (loop_kill e)) s2 kt2.2
+       [/\ merged_vmap_inv D s2 kt2.2
          , evm t0 =[\ write_i (Cfor (FIrepeat e) c)] evm kt2.2
          & Sv.Subset kt2.1 (write_i (Cfor (FIrepeat e) c))]).
 Proof using mvp_not_written.
   move=> hc hsubc hsubk hchc hle.
   have hround := merge_varmaps_repeat_roundP (t0:=t0) hc hsubc hsubk hchc.
-  elim: rn w => [ | w' rn ih] w s1 kt1 hP.
-  - rewrite /isem_for_loop /isem_repeat_loop /isem_for_round /=.
-    rewrite bind_ret_l.
-    setoid_rewrite bind_ret_r.
-    exact: hround _ _ hP.
+  elim: rn => [ | w rn ih] s1 kt1 hP.
+  - rewrite /isem_for_loop /isem_repeat_loop /=.
+    by apply xrutt.xrutt_Ret; exact: hP.
   rewrite /isem_for_loop /isem_repeat_loop /isem_for_round /=.
   rewrite bind_ret_l.
   apply (xrutt_facts.xrutt_bind (hround _ _ hP)).
   move=> s2 kt2 [hinv2 hex2 hk2].
-  apply: (ih w'); split => //.
+  apply: ih; split => //.
   exact: subset_merged_vmap_inv hle hinv2.
 Qed.
 
@@ -812,7 +810,7 @@ Proof using ok_p hcall mvp_not_written.
   (* for *)
   + move=> fi c hc ii I O; case: fi => [x d lo hi | e].
     + by rewrite /check_instr_r /=.
-    move=> hsub /check_instr_r_CrepeatP [D [D1 [hche hID hchc -> hle]]].
+    move=> hsub /check_instr_r_CrepeatP [D1 [hche hID hchc hle]].
     have hW := write_i_repeat e c.
     have hsubk : Sv.Subset (loop_kill e) W.
     + by move: hsub hW; clear; SvD.fsetdec.
@@ -820,20 +818,20 @@ Proof using ok_p hcall mvp_not_written.
     + by move: hsub hW; clear; SvD.fsetdec.
     move=> s1 t1 hinv1.
     rewrite /isem_ir_rec /isem_i_rec /=.
-    apply xrutt_facts.xrutt_bind
-      with (fun rn1 rn2 => rn1 = rn2 /\ rn1 <> [::]).
+    apply xrutt_facts.xrutt_bind with eq.
     + apply xrutt_iresult => rn; rewrite /sem_fi /sem_pexpr_int /=.
-      t_xrbindP => z v he hz hpos <-.
+      t_xrbindP => z v he hz <-.
       have [v' -> /= hu] := check_eP hche (mvi_match hinv1) he.
       have [? -> <-] := wrequiv_to_int hu hz.
-      rewrite /= hpos /=; eexists; first by reflexivity.
-      split=> // /(congr1 size); rewrite size_ziota /=.
-      by move/Z.ltb_lt: hpos; Lia.lia.
-    move=> rn1 rn2 [<- hne]; case: rn1 hne => [// | w rn _].
-    apply: (merge_varmaps_repeat_loopP (t0:=t1) w rn hc hsubc hsubk hchc hle).
-    split => //=.
-    + exact: subset_merged_vmap_inv hID hinv1.
-    by clear; SvD.fsetdec.
+      by exists (ziota 0 z).
+    move=> rn _ <-.
+    apply: (merge_varmaps_repeat_loopP (t0:=t1) rn hc hsubc hsubk hchc hle).
+    split => /=.
+    + apply: subset_merged_vmap_inv (merged_vmap_inv_kill hsubk hinv1).
+      by move: hID hle; clear; SvD.fsetdec.
+    + move=> x hx; rewrite kill_varsE; case: Sv_memP => // hin.
+      by exfalso; apply hx; move: hW hin; clear; SvD.fsetdec.
+    by move: hW; clear; SvD.fsetdec.
   (* while *)
   + move=> a c e iiw c' hc hc' ii I O.
   rewrite {1}write_i_while; t_xrbindP => hsub /check_instr_r_CwhileP [D1 [leID1 hchc hche _ hchc']].
