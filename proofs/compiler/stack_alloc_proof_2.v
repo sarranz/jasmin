@@ -3813,14 +3813,14 @@ Proof using P'_globs hshparams hsaparams is_move_opP Halloc_fd hwf_pmap hwf_Slot
     + by move=> s1 s2 [-> ->]; exists vme => //; apply: st_sa_pre_incl hpre.
     + move=> s1 s2 rn [-> ->] /=.
       rewrite /sem_pexpr_int.
-      t_xrbindP=> z v hv hz hlt <-.
+      t_xrbindP=> z v hv hz <-.
       have htr : truncate_val (eval_atype aint) v = ok (Vint z).
       + by rewrite /truncate_val /= hz.
       have [v' [hv' htr']] :=
         alloc_eP hwf_Slots.(wfsl_no_overflow) hwf_Slots.(wfsl_align)
           hwf_pmap hvs he' hv htr.
       move: htr'; rewrite /truncate_val /=; t_xrbindP=> z' hz' ?; subst z'.
-      by exists (ziota 0 z) => //; rewrite P'_globs hv' /= hz' /= hlt.
+      by exists (ziota 0 z) => //; rewrite P'_globs hv' /= hz' /=.
     move=> s1 s2 [vme' hpre' heq].
     have := ihc _ _ _ _ vme' _ hc hvarst2 _ _ hpre'.
     apply xrutt_facts.xrutt_weaken => //.

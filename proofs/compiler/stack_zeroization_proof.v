@@ -47,14 +47,27 @@ Definition sz_lfd_room (lps : seq pointer) (lfd : lfundef) : Prop :=
     hwloop_size = Some n &
     (Z.of_nat (size lps) + lfd_max_loop_depth lfd <= Z.of_nat n)%Z.
 
+(* The labels [next_lfd_lbl lfd] and the one after it are not in the body. *)
+Lemma next_lfd_lbl2P (lfd : lfundef) :
+  ~ has (is_label (next_lbl (next_lfd_lbl lfd))) (lfd_body lfd).
+Proof.
+  rewrite /next_lfd_lbl.
+  case hmax: max_lfd_lbl => [max|].
+  + move=> /(max_lfd_lbl_Some hmax).
+    rewrite /cmp_le /gcmp /next_lbl.
+    case: Pos.compare_spec => //; Lia.lia.
+  by apply max_lfd_lbl_None.
+Qed.
+
 Definition sz_cmd_spec
-  rspn lbl ws_align ws stk_max (res : seq var_i) cmd vars : Prop :=
+  rspn lbl ws_align ws stk_max (res : seq var_i) fn cmd vars : Prop :=
   ~ Sv.In (vid rspn) vars ->
   (0 < stk_max)%Z ->
   is_align stk_max ws ->
   (ws <= ws_align)%CMP ->
-  forall (lp : lprog) fn lc,
+  forall (lp : lprog) lc,
   ~ has (is_label lbl) lc ->
+  ~ has (is_label (next_lbl lbl)) lc ->
   is_linear_of lp fn (lc ++ cmd) ->
   forall ls ptr,
   lfn ls = fn ->
@@ -76,14 +89,16 @@ Definition sz_cmd_spec
 Record h_stack_zeroization_params (szp : stack_zeroization_params) :=
   {
     hszp_cmd_no_ext_lbl :
-      forall szs rspn lbl ws_align ws stk_max res cmd vars,
-        szp.(szp_cmd) szs rspn lbl ws_align ws stk_max res = ok (cmd, vars) ->
+      forall szs rspn lbl ws_align ws stk_max res fn cmd vars,
+        szp.(szp_cmd) szs rspn lbl ws_align ws stk_max res fn =
+          ok (cmd, vars) ->
         label_in_lcmd cmd = [::];
 
     hszp_cmdP :
-      forall szs rspn lbl ws_align ws stk_max res cmd vars,
-        szp.(szp_cmd) szs rspn lbl ws_align ws stk_max res = ok (cmd, vars) ->
-        sz_cmd_spec rspn lbl ws_align ws stk_max res cmd vars;
+      forall szs rspn lbl ws_align ws stk_max res fn cmd vars,
+        szp.(szp_cmd) szs rspn lbl ws_align ws stk_max res fn =
+          ok (cmd, vars) ->
+        sz_cmd_spec rspn lbl ws_align ws stk_max res fn cmd vars;
   }.
 
 Section STACK_ZEROIZATION.
@@ -285,9 +300,9 @@ Proof using hszparams.
     case hlfd: get_fundef => [lfd|//] /=.
     have [lfd' hzero ->] /= := stack_zeroization_lprog_get_fundef hzerolp hlfd.
     by t_xrbindP=> pc /(find_labelP hzero) -> /= ->.
-  move=> w [x e] l; t_xrbindP=> _ -> [k ks] -> /=; t_xrbindP=> vm' -> /=.
-  move=> c y -> /= -> /=.
-  case: c => //.
+  move=> w [x e] l; t_xrbindP=> _ -> [k ks] -> /=.
+  t_xrbindP=> vmk -> /= b v -> /= -> /= vm' -> /=.
+  case: b => //.
   case hlfd: get_fundef => [lfd|//] /=.
   have [lfd' hzero ->] /= := stack_zeroization_lprog_get_fundef hzerolp hlfd.
   by t_xrbindP=> pc /(find_labelP hzero) -> /= ->.
@@ -370,8 +385,9 @@ Proof.
     by move=> > _ _ [?]; subst s' => /=; move: hget; rewrite /= hget1 => -[<-].
   + by move=> *; subst s' => /=; move: hget; rewrite /= hget1 => -[<-].
 Opaque eval_jump.
-  move=> w [x e] l; t_xrbindP=> _ _ [k ks] _ /=; t_xrbindP=> vm' _ c y _ _.
-  case: c.
+  move=> w [x e] l; t_xrbindP=> _ _ [k ks] _ /=.
+  t_xrbindP=> vmk _ b v _ _ vm' _.
+  case: b.
   + by move=> *; apply: (eval_jump_in_bound hget); eauto.
   case: w.
   all: by move=> [?]; subst s' => /=; move: hget; rewrite /= hget1 => -[<-].
@@ -453,7 +469,8 @@ Proof using hszparams.
           [/\ szs_of_fn fn = Some (szs, ws)
             , lfd_export lfd
             , (0 < lfd_stk_max lfd)%Z
-            & stack_zeroization_lfd_body szparams (lp_rsp lp) lfd szs ws = ok lfd'].
+            & stack_zeroization_lfd_body szparams (lp_rsp lp) fn lfd szs ws =
+                ok lfd'].
   + move: hzero; rewrite /stack_zeroization_lfd.
     case: szs_of_fn => [ [szs ws]| [<-]]; last by auto.
     case: andP; last by move=> ? [<-]; auto.
@@ -528,7 +545,8 @@ Proof using hszparams.
     by exists n => //; move: hle' => /=; Lia.lia.
   have [m'' [vm'' [hsem' heqvm' hvalid'' {}hzero huntouched]]] :=
     hszp_cmdP
-      hszparams hcmd rsp_nin hlt halign2 hle (next_lfd_lblP (lfd := lfd)) hlin
+      hszparams hcmd rsp_nin hlt halign2 hle (next_lfd_lblP (lfd := lfd))
+      (next_lfd_lbl2P (lfd := lfd)) hlin
       (ls := s2) erefl (sym_eq hsz) hroom2 enough_stk' hrsp hvalid'.
   have /= := [elaborate lsem_n_ilsem hsem'].
   rewrite /ilsem => ->.

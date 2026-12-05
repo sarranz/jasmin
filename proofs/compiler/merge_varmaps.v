@@ -136,14 +136,16 @@ Section CHECK.
         else wloop n' (Sv.union D2 D)
       else Error (E.ii_loop_iterator ii).
 
-    (* repeat c: the body may run any number of times, and the variables of
-       [kill] are killed before the first round and at the end of each
-       round *)
+    (* repeat c: the body may run any number of times (possibly none), and the
+       variables of [kill] are killed before the first round and at the end of
+       each round. The result is the candidate at which the iteration
+       converges: it contains the entry set, which is what holds when the body
+       does not run, and the effect of any number of rounds *)
     Fixpoint rloop (kill: Sv.t) (n: nat) (D: Sv.t) :=
       if n is S n' then
         Let D1 := check_c D c1 in
         let D2 := Sv.union D1 kill in
-        if Sv.subset D2 D then ok D2
+        if Sv.subset D2 D then ok D
         else rloop kill n' (Sv.union D2 D)
       else Error (E.ii_loop_iterator ii).
 

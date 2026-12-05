@@ -1269,28 +1269,30 @@ Record state_rel_hwloop vars s1 s2 (i : nat) (c : Z) := {
 
 Context (lbl : label.label).
 Context (hlabel : ~~ has (is_label lbl) lc).
+Context (hlabel2 : ~~ has (is_label (linear_util.next_lbl lbl)) lc).
 Context (res : seq var_i).
 Context (hres : hwloop_saves_rax res = false).
 Context (hsmall : (ws <= U64)%CMP).
 Context
   (hbody :
-    is_linear_of lp fn (lc ++ hwloop_cmd rspn lbl ws_align ws stk_max res)).
+    is_linear_of lp fn
+      (lc ++ hwloop_cmd rspn fn lbl ws_align ws stk_max res)).
 Context (rsp_nin : ~ Sv.In rspi (hwloop_vars res)).
 Context
   (hroom :
     stack_zeroization_proof.sz_loops_room lps
-      (hwloop_cmd rspn lbl ws_align ws stk_max res)).
+      (hwloop_cmd rspn fn lbl ws_align ws stk_max res)).
 
 (* The hardware loop stack has room for the loop of the command. *)
 Lemma hwloop_roomP : size lps < 1.
 Proof using hres hroom.
   have hd:
     linear_util.lcmd_loop_depth
-      (hwloop_cmd rspn lbl ws_align ws stk_max res) = 1%Z.
+      (hwloop_cmd rspn fn lbl ws_align ws stk_max res) = 1%Z.
   + by rewrite /hwloop_cmd hres.
   have /hroom [n hn hle]:
     (0 < linear_util.lcmd_loop_depth
-      (hwloop_cmd rspn lbl ws_align ws stk_max res))%Z.
+      (hwloop_cmd rspn fn lbl ws_align ws stk_max res))%Z.
   + by rewrite hd.
   move: hn hle; rewrite hd /=.
   case=> <- h.
@@ -1319,20 +1321,46 @@ Proof using lt_0_stk_max halign hstack.
   by lia.
 Qed.
 
+Lemma hwloop_next_lbl_neq : lbl != linear_util.next_lbl lbl.
+Proof.
+  rewrite /linear_util.next_lbl; apply/eqP.
+  by rewrite Pos.add_1_r => h; exact: Pos.succ_discr h.
+Qed.
+
+Lemma hwloop_find_l1 :
+  find_label lbl (lc ++ hwloop_cmd rspn fn lbl ws_align ws stk_max res) =
+    ok (size lc + 10).
+Proof using hres hlabel syscall_state sc_sem.
+  rewrite (find_label_cat_hd (sip := sip_of_asm_e) _ hlabel).
+  rewrite /hwloop_cmd hres /find_label /is_label /=.
+  by rewrite (negbTE hwloop_next_lbl_neq) eqxx /=.
+Qed.
+
+Lemma hwloop_find_l2 :
+  find_label (linear_util.next_lbl lbl)
+    (lc ++ hwloop_cmd rspn fn lbl ws_align ws stk_max res) =
+    ok (size lc + 8).
+Proof using hres hlabel2 syscall_state sc_sem.
+  rewrite (find_label_cat_hd (sip := sip_of_asm_e) _ hlabel2).
+  rewrite /hwloop_cmd hres /find_label /is_label /=.
+  by rewrite eqxx /=.
+Qed.
+
 Lemma hwloop_initP (s1 : estate) :
   valid_between s1.(emem) top stk_max ->
   s1.(evm).[rspi] = Vword ptr ->
   exists s2,
     lsem_n lp (endpc lp fn) (of_estate s1 fn (size lc))
       (linear_sem.of_estate s2
-         (wrepr Uptr (stk_max / wsize_size ws) :: lps) fn (size lc + 8)) /\
+         (wrepr Uptr (stk_max / wsize_size ws) :: lps) fn (size lc + 11)) /\
     state_rel_hwloop (hwloop_vars res) s1 s2 0 (stk_max / wsize_size ws).
-Proof using lt_0_stk_max halign hstack hres hbody rsp_nin hroom.
+Proof using lt_0_stk_max halign hstack hres hbody hlabel rsp_nin hroom.
 Local Opaque wsize_size.
   move=> hvalid hrsp.
   have hsz := hwloop_roomP.
-  have hk := hwloop_cnt_nz (j := stk_max / wsize_size ws).
   have hc := hwloop_cntP.
+  have hfind := hwloop_find_l1.
+  rewrite /hwloop_cmd hres /= in hfind.
   move: hbody rsp_nin.
   rewrite /hwloop_cmd hres /= /hwloop_vars hres => hb hnin.
   eexists (Estate _ _ _); split.
@@ -1374,12 +1402,14 @@ Local Opaque wsize_size.
     * rewrite /eval_instr /=.
       rewrite get_var_neq; last by move=> /(@inj_to_var _ _ _ _ _ _).
       rewrite get_var_eq //= truncate_word_u /=.
-      rewrite hsz /= hk /=; last by lia.
+      rewrite hsz /=.
       by rewrite /of_estate /= /lnext_pc /= -addnS.
     apply: (lsem_n_eval_lin1 (n:=7) hb).
     1-3: done.
     rewrite /eval_instr /=.
-    by rewrite /of_estate /= /lnext_pc /= -addnS.
+    have [lfd -> -> /=] := hb.
+    rewrite hfind /=.
+    by rewrite /of_estate /= /setcpc /= -!addnS.
   split=> //=.
   + move=> p.
     by rewrite /between (negbTE (not_zbetween_neg _ _ _ _)).
@@ -1473,8 +1503,8 @@ Lemma hwloop_stosP s1 s2 i c (lps' : seq pointer) :
   state_rel_hwloop (hwloop_vars res) s1 s2 i c ->
   (Z.of_nat i < stk_max / wsize_size ws)%Z ->
   exists s3,
-    lsem_n lp (endpc lp fn) (linear_sem.of_estate s2 lps' fn (size lc + 8))
-      (linear_sem.of_estate s3 lps' fn (size lc + 9)) /\
+    lsem_n lp (endpc lp fn) (linear_sem.of_estate s2 lps' fn (size lc + 9))
+      (linear_sem.of_estate s3 lps' fn (size lc + 10)) /\
     state_rel_hwloop (hwloop_vars res) s1 s3 i.+1 c.
 Proof using lt_0_stk_max halign le_ws_ws_align hstack hsmall hres hbody
   rsp_nin.
@@ -1505,7 +1535,7 @@ Local Opaque wsize_size Z.of_nat.
   rewrite /hwloop_cmd hres /= in hb.
   rewrite /hwloop_vars hres in hnin.
   eexists (Estate _ _ _); split.
-  + apply: (lsem_n_eval_lin1 (n:=8) hb) => //=.
+  + apply: (lsem_n_eval_lin1 (n:=9) hb) => //=.
     rewrite /eval_instr /=.
     rewrite /get_var /= hsr.(srh_rax) hsr.(srh_off) /=.
     rewrite hwloop_stos_semP /= !truncate_word_u /= hm' /=.
@@ -1551,18 +1581,29 @@ Local Opaque wsize_size Z.of_nat.
 Local Transparent wsize_size Z.of_nat.
 Qed.
 
+Lemma hwloop_labelP s (lps' : seq pointer) :
+  lsem_n lp (endpc lp fn) (linear_sem.of_estate s lps' fn (size lc + 10))
+    (linear_sem.of_estate s lps' fn (size lc + 11)).
+Proof using hres hbody.
+  have hb := hbody.
+  rewrite /hwloop_cmd hres /= in hb.
+  apply: (lsem_n_eval_lin1 (n:=10) hb) => //=.
+  rewrite /eval_instr /=.
+  by rewrite /of_estate /= /lnext_pc /= -addnS.
+Qed.
+
 Lemma hwloop_end_contP s1 s2 i c (lps' : seq pointer) :
   state_rel_hwloop (hwloop_vars res) s1 s2 i c ->
-  (1 < c <= stk_max / wsize_size ws)%Z ->
+  (0 < c <= stk_max / wsize_size ws)%Z ->
   exists s3,
     lsem_n lp (endpc lp fn)
-      (linear_sem.of_estate s2 (wrepr Uptr c :: lps') fn (size lc + 9))
-      (linear_sem.of_estate s3 (wrepr Uptr (c - 1) :: lps') fn (size lc + 8)) /\
+      (linear_sem.of_estate s2 (wrepr Uptr c :: lps') fn (size lc + 11))
+      (linear_sem.of_estate s3 (wrepr Uptr (c - 1) :: lps') fn (size lc + 9)) /\
     state_rel_hwloop (hwloop_vars res) s1 s3 i (c - 1).
-Proof using lt_0_stk_max halign hstack hres hbody hlabel rsp_nin.
+Proof using lt_0_stk_max halign hstack hres hbody hlabel2 rsp_nin.
   move=> hsr hc.
-  have hnz: (wrepr Uptr (c - 1) != 0)%R.
-  + by apply: hwloop_cnt_nz; lia.
+  have hnz: (wrepr Uptr c != 0)%R.
+  + by apply: hwloop_cnt_nz.
   have hk: (wrepr Uptr c - 1)%R = wrepr Uptr (c - 1).
   + by rewrite wrepr_sub wrepr1.
   have hvars: Sv.In cnti (hwloop_vars res).
@@ -1570,18 +1611,16 @@ Proof using lt_0_stk_max halign hstack hres hbody hlabel rsp_nin.
     by apply /sv_of_listP; rewrite !in_cons /= eqxx /= ?orbT.
   have hb := hbody.
   have hnin := rsp_nin.
-  rewrite /hwloop_cmd hres /= in hb.
+  have hfind := hwloop_find_l2.
+  rewrite /hwloop_cmd hres /= in hb hfind.
   rewrite /hwloop_vars hres in hnin.
   eexists (Estate _ _ _); split.
-  + apply: (lsem_n_eval_lin1 (n:=9) hb) => //=.
-    rewrite /eval_instr /= hk.
-    rewrite get_var_eq //= /sem_sop2 /= !truncate_word_u /= wrepr0 hnz /=.
+  + apply: (lsem_n_eval_lin1 (n:=11) hb) => //=.
+    rewrite /eval_instr /=.
+    rewrite get_var_eq //= /sem_sop2 /= !truncate_word_u /= wrepr0 hnz /= hk.
     have [lfd -> -> /=] := hb.
-    rewrite (find_label_cat_hd (sip := sip_of_asm_e) _ hlabel).
-    do 8 rewrite (find_labelE (sip := sip_of_asm_e)) /=.
-    rewrite /is_label /= eqxx /=.
-    rewrite /setcpc /=.
-    by rewrite -addnS.
+    rewrite hfind /=.
+    by rewrite /setcpc /= -addnS.
   clear hb.
   case: hsr =>
     hscs hmem hvalid hdisj hzero hvm htmp hrsp hoff hcnt hrax hbound.
@@ -1604,16 +1643,14 @@ Proof using lt_0_stk_max halign hstack hres hbody hlabel rsp_nin.
 Qed.
 
 Lemma hwloop_end_exitP s1 s2 i (lps' : seq pointer) :
-  state_rel_hwloop (hwloop_vars res) s1 s2 i 1 ->
+  state_rel_hwloop (hwloop_vars res) s1 s2 i 0 ->
   exists s3,
     lsem_n lp (endpc lp fn)
-      (linear_sem.of_estate s2 (wrepr Uptr 1 :: lps') fn (size lc + 9))
-      (linear_sem.of_estate s3 lps' fn (size lc + 10)) /\
+      (linear_sem.of_estate s2 (wrepr Uptr 0 :: lps') fn (size lc + 11))
+      (linear_sem.of_estate s3 lps' fn (size lc + 12)) /\
     state_rel_hwloop (hwloop_vars res) s1 s3 i 0.
 Proof using lt_0_stk_max halign hstack hres hbody rsp_nin.
   move=> hsr.
-  have hk: (wrepr Uptr 1 - 1)%R = wrepr Uptr 0.
-  + by rewrite wrepr1 GRing.subrr wrepr0.
   have hvars: Sv.In cnti (hwloop_vars res).
   + rewrite /hwloop_vars hres.
     by apply /sv_of_listP; rewrite !in_cons /= eqxx /= ?orbT.
@@ -1622,8 +1659,8 @@ Proof using lt_0_stk_max halign hstack hres hbody rsp_nin.
   rewrite /hwloop_cmd hres /= in hb.
   rewrite /hwloop_vars hres in hnin.
   eexists (Estate _ _ _); split.
-  + apply: (lsem_n_eval_lin1 (n:=9) hb) => //=.
-    rewrite /eval_instr /= hk.
+  + apply: (lsem_n_eval_lin1 (n:=11) hb) => //=.
+    rewrite /eval_instr /=.
     rewrite get_var_eq //= /sem_sop2 /= !truncate_word_u /= eqxx /=.
     by rewrite /of_estate /= /lnext_pc /= -addnS.
   clear hb.
@@ -1649,40 +1686,37 @@ Qed.
 
 Lemma hwloop_loopP s1 s2 (k n i : nat) (lps' : seq pointer) :
   Z.of_nat k = (stk_max / wsize_size ws)%Z ->
-  (i + n.+1)%coq_nat = k ->
-  state_rel_hwloop (hwloop_vars res) s1 s2 i (Z.of_nat n.+1) ->
+  (i + n)%coq_nat = k ->
+  state_rel_hwloop (hwloop_vars res) s1 s2 i (Z.of_nat n) ->
   exists s3,
     lsem_n lp (endpc lp fn)
-      (linear_sem.of_estate s2 (wrepr Uptr (Z.of_nat n.+1) :: lps') fn
-         (size lc + 8))
-      (linear_sem.of_estate s3 lps' fn (size lc + 10)) /\
+      (linear_sem.of_estate s2 (wrepr Uptr (Z.of_nat n) :: lps') fn
+         (size lc + 11))
+      (linear_sem.of_estate s3 lps' fn (size lc + 12)) /\
     state_rel_hwloop (hwloop_vars res) s1 s3 k 0.
-Proof using lt_0_stk_max halign le_ws_ws_align hstack hsmall hres hbody hlabel
+Proof using lt_0_stk_max halign le_ws_ws_align hstack hsmall hres hbody hlabel2
   rsp_nin.
   move=> hk.
   elim: n i s2 => [|n ih] i s2 hik hsr.
-  + have hlt: (Z.of_nat i < stk_max / wsize_size ws)%Z by lia.
-    have [s3 [hsem3 hsr3]] :=
-      hwloop_stosP (wrepr Uptr (Z.of_nat 1) :: lps') hsr hlt.
-    have [s4 [hsem4 hsr4]] := hwloop_end_exitP lps' hsr3.
-    exists s4; split.
-    + apply: (lsem_n_trans hsem3).
-      exact: hsem4.
-    have ->: k = i.+1 by lia.
-    exact: hsr4.
+  + have [s3 [hsem3 hsr3]] := hwloop_end_exitP lps' hsr.
+    exists s3; split=> //.
+    have ->: k = i by lia.
+    exact: hsr3.
+  have hc: (0 < Z.of_nat n.+1 <= stk_max / wsize_size ws)%Z by lia.
+  have [s3 [hsem3 hsr3]] := hwloop_end_contP lps' hsr hc.
+  have hc1: (Z.of_nat n.+1 - 1)%Z = Z.of_nat n by lia.
+  rewrite hc1 in hsem3 hsr3.
   have hlt: (Z.of_nat i < stk_max / wsize_size ws)%Z by lia.
-  have [s3 [hsem3 hsr3]] :=
-    hwloop_stosP (wrepr Uptr (Z.of_nat n.+2) :: lps') hsr hlt.
-  have hc: (1 < Z.of_nat n.+2 <= stk_max / wsize_size ws)%Z by lia.
-  have [s4 [hsem4 hsr4]] := hwloop_end_contP lps' hsr3 hc.
-  have hc1: (Z.of_nat n.+2 - 1)%Z = Z.of_nat n.+1 by lia.
-  rewrite hc1 in hsem4 hsr4.
-  have hik': (i.+1 + n.+1)%coq_nat = k by lia.
-  have [s5 [hsem5 hsr5]] := ih i.+1 s4 hik' hsr4.
+  have [s4 [hsem4 hsr4]] :=
+    hwloop_stosP (wrepr Uptr (Z.of_nat n) :: lps') hsr3 hlt.
+  have hsem5 := hwloop_labelP s4 (wrepr Uptr (Z.of_nat n) :: lps').
+  have hik': (i.+1 + n)%coq_nat = k by lia.
+  have [s5 [hsem6 hsr5]] := ih i.+1 s4 hik' hsr4.
   exists s5; split=> //.
   apply: (lsem_n_trans hsem3).
   apply: (lsem_n_trans hsem4).
-  exact: hsem5.
+  apply: (lsem_n_trans hsem5).
+  exact: hsem6.
 Qed.
 
 Lemma hwloop_cnt_mulP : (stk_max / wsize_size ws * wsize_size ws = stk_max)%Z.
@@ -1699,8 +1733,8 @@ Lemma hwloop_finalP s1 s2 (k : nat) (lps' : seq pointer) :
   state_rel_hwloop (hwloop_vars res) s1 s2 k 0 ->
   exists s3,
     lsem_n lp (endpc lp fn)
-      (linear_sem.of_estate s2 lps' fn (size lc + 10))
-      (linear_sem.of_estate s3 lps' fn (size lc + 11)) /\
+      (linear_sem.of_estate s2 lps' fn (size lc + 12))
+      (linear_sem.of_estate s3 lps' fn (size lc + 13)) /\
     state_rel_unrolled_small (hwloop_vars res) s1 s3 0 ptr.
 Proof using lt_0_stk_max halign hres hbody rsp_nin.
   move=> hk hsr.
@@ -1710,7 +1744,7 @@ Proof using lt_0_stk_max halign hres hbody rsp_nin.
   rewrite /hwloop_cmd hres /= in hb.
   rewrite /hwloop_vars hres in hnin.
   eexists (Estate _ _ _); split.
-  + apply: (lsem_n_eval_lin1 (n:=10) hb) => //=.
+  + apply: (lsem_n_eval_lin1 (n:=12) hb) => //=.
     rewrite /eval_instr /=.
     rewrite /get_var /= hsr.(srh_tmp) /=.
     rewrite /exec_sopn /= truncate_word_u /=.
@@ -1741,18 +1775,17 @@ Lemma hwloop_cmdP (s1 : estate) :
   s1.(evm).[rspi] = Vword ptr ->
   exists s2,
     lsem_n lp (endpc lp fn) (of_estate s1 fn (size lc))
-      (of_estate s2 fn (size lc + 11)) /\
+      (of_estate s2 fn (size lc + 13)) /\
     state_rel_unrolled_small (hwloop_vars res) s1 s2 0 ptr.
 Proof using lt_0_stk_max halign le_ws_ws_align hstack hsmall hres hbody hlabel
-  rsp_nin hroom.
+  hlabel2 rsp_nin hroom.
   move=> hvalid hrsp.
   have [s2 [hsem2 hsr2]] := hwloop_initP hvalid hrsp.
   have hc := hwloop_cntP.
   have [k hk]: exists k, Z.of_nat k = (stk_max / wsize_size ws)%Z.
   + by exists (Z.to_nat (stk_max / wsize_size ws)); rewrite Z2Nat.id; lia.
-  case: k hk => [|n] hk; first by lia.
   rewrite -hk in hsem2 hsr2.
-  have hik: (0 + n.+1)%coq_nat = n.+1 by lia.
+  have hik: (0 + k)%coq_nat = k by lia.
   have [s3 [hsem3 hsr3]] := hwloop_loopP lps hk hik hsr2.
   have [s4 [hsem4 hsr4]] := hwloop_finalP lps hk hsr3.
   exists s4; split=> //.
@@ -1766,8 +1799,8 @@ End HWLOOP.
 End RSP.
 
 Lemma x86_stack_zero_cmd_no_ext_lbl
-  szs rspn lbl ws_align ws stk_max res cmd vars :
-  x86_stack_zero_cmd szs rspn lbl ws_align ws stk_max res
+  szs rspn lbl ws_align ws stk_max res fn cmd vars :
+  x86_stack_zero_cmd szs rspn lbl ws_align ws stk_max res fn
     = ok (cmd, vars) ->
   label_in_lcmd cmd = [::].
 Proof.
@@ -1790,12 +1823,13 @@ Qed.
 Lemma x86_stack_zero_hwloop_resP rspn lbl ws_align ws stk_max res cmd vars
   (lp : lprog) fn lc (ls : lstate) (ptr : pointer) :
   hwloop_saves_rax res ->
-  x86_stack_zero_hwloop rspn lbl ws_align ws stk_max res = ok (cmd, vars) ->
+  x86_stack_zero_hwloop rspn fn lbl ws_align ws stk_max res = ok (cmd, vars) ->
   ~ Sv.In (vid rspn) vars ->
   (0 < stk_max)%Z ->
   is_align stk_max ws ->
   (ws <= ws_align)%CMP ->
   ~~ has (is_label lbl) lc ->
+  ~~ has (is_label (linear_util.next_lbl lbl)) lc ->
   is_linear_of lp fn (lc ++ cmd) ->
   lfn ls = fn ->
   lpc ls = size lc ->
@@ -1815,12 +1849,13 @@ Admitted. (* TODO_HWLOOP: P7 hwloop RAX result *)
 Lemma x86_stack_zero_hwloop_nresP rspn lbl ws_align ws stk_max res cmd vars
   (lp : lprog) fn lc (ls : lstate) (ptr : pointer) :
   ~~ hwloop_saves_rax res ->
-  x86_stack_zero_hwloop rspn lbl ws_align ws stk_max res = ok (cmd, vars) ->
+  x86_stack_zero_hwloop rspn fn lbl ws_align ws stk_max res = ok (cmd, vars) ->
   ~ Sv.In (vid rspn) vars ->
   (0 < stk_max)%Z ->
   is_align stk_max ws ->
   (ws <= ws_align)%CMP ->
   ~~ has (is_label lbl) lc ->
+  ~~ has (is_label (linear_util.next_lbl lbl)) lc ->
   is_linear_of lp fn (lc ++ cmd) ->
   lfn ls = fn ->
   lpc ls = size lc ->
@@ -1835,28 +1870,30 @@ Lemma x86_stack_zero_hwloop_nresP rspn lbl ws_align ws stk_max res cmd vars
     /\ state_rel_unrolled_small
          rspn ws_align ws stk_max ptr vars (to_estate ls) s2 0 ptr.
 Proof.
-  move=> hres hh rsp_nin lt_0_stk_max halign le_ws_ws_align hlabel hbody hfn
-    hpc hroom hstack hrsp hvalid.
+  move=> hres hh rsp_nin lt_0_stk_max halign le_ws_ws_align hlabel hlabel2
+    hbody hfn hpc hroom hstack hrsp hvalid.
   have hres': hwloop_saves_rax res = false := negbTE hres.
   move: hh; rewrite /x86_stack_zero_hwloop.
   t_xrbindP=> hsmall hcmd hvars.
   subst cmd vars.
-  have hsz: size (hwloop_cmd rspn lbl ws_align ws stk_max res) = 11.
+  have hsz: size (hwloop_cmd rspn fn lbl ws_align ws stk_max res) = 13.
   + by rewrite /hwloop_cmd hres'.
   have [s2 [hsem hsr]] :=
-    hwloop_cmdP lt_0_stk_max halign le_ws_ws_align hstack hlabel hres' hsmall
-      hbody rsp_nin hroom (s1 := to_estate ls) hvalid hrsp.
+    hwloop_cmdP lt_0_stk_max halign le_ws_ws_align hstack hlabel hlabel2
+      hres' hsmall hbody rsp_nin hroom (s1 := to_estate ls) hvalid hrsp.
   exists s2; split; last exact: hsr.
   by move: hsem; rewrite hsz -hfn -hpc of_estate_to_estate.
 Qed.
 
-Lemma x86_stack_zero_cmdP szs rspn lbl ws_align ws stk_max res cmd vars :
-  x86_stack_zero_cmd szs rspn lbl ws_align ws stk_max res = ok (cmd, vars) ->
+Lemma x86_stack_zero_cmdP szs rspn lbl ws_align ws stk_max res fn cmd vars :
+  x86_stack_zero_cmd szs rspn lbl ws_align ws stk_max res fn
+    = ok (cmd, vars) ->
   stack_zeroization_proof.sz_cmd_spec
-    rspn lbl ws_align ws stk_max res cmd vars.
+    rspn lbl ws_align ws stk_max res fn cmd vars.
 Proof.
-  move=> hcmd rsp_nin lt_0_stk_max halign le_ws_ws_align lp fn lc
-    /negP hlabel hbody ls ptr hfn hpc hroom hstack hrsp top hvalid.
+  move=> hcmd rsp_nin lt_0_stk_max halign le_ws_ws_align lp lc
+    /negP hlabel /negP hlabel2 hbody ls ptr hfn hpc hroom hstack hrsp top
+    hvalid.
   have [s2 [hsem hsr]]: [elaborate
     exists s2,
       lsem_n lp (endpc lp fn) ls
@@ -1895,9 +1932,10 @@ Proof.
     move=> hh.
     case hs: (hwloop_saves_rax (atoI := atoI) res).
     + exact: (x86_stack_zero_hwloop_resP hs hh rsp_nin lt_0_stk_max halign
-        le_ws_ws_align hlabel hbody hfn hpc hroom hstack hrsp hvalid).
+        le_ws_ws_align hlabel hlabel2 hbody hfn hpc hroom hstack hrsp hvalid).
     exact: (x86_stack_zero_hwloop_nresP (negbT hs) hh rsp_nin lt_0_stk_max
-      halign le_ws_ws_align hlabel hbody hfn hpc hroom hstack hrsp hvalid).
+      halign le_ws_ws_align hlabel hlabel2 hbody hfn hpc hroom hstack hrsp
+      hvalid).
 
   exists (emem s2), (evm s2); split=> //.
   + by rewrite -{2}hfn /of_estate -hsr.(sr_scs) in hsem.

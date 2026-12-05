@@ -757,8 +757,8 @@ Lemma store_zero_no_ext_lbl ii rsp ws off :
 Proof. by rewrite /store_zero; case: store_mn_of_wsize. Qed.
 
 Lemma armv8a_stack_zero_cmd_not_ext_lbl
-  szs rspn lbl ws_align ws stk_max res cmd vars :
-  stack_zeroization_cmd szs rspn lbl ws_align ws stk_max res
+  szs rspn lbl ws_align ws stk_max res fn cmd vars :
+  stack_zeroization_cmd szs rspn lbl ws_align ws stk_max res fn
     = ok (cmd, vars) ->
   label_in_lcmd cmd = [::].
 Proof.
@@ -776,14 +776,14 @@ Proof.
 Qed.
 
 Lemma armv8a_stack_zero_cmdP
-  szs rspn lbl ws_align ws stk_max res cmd vars :
-  stack_zeroization_cmd szs rspn lbl ws_align ws stk_max res
+  szs rspn lbl ws_align ws stk_max res fn cmd vars :
+  stack_zeroization_cmd szs rspn lbl ws_align ws stk_max res fn
     = ok (cmd, vars) ->
   stack_zeroization_proof.sz_cmd_spec
-    rspn lbl ws_align ws stk_max res cmd vars.
+    rspn lbl ws_align ws stk_max res fn cmd vars.
 Proof.
-   move=> hcmd rsp_nin lt_0_stk_max halign le_ws_ws_align lp fn lc
-    /negP hlabel hbody ls ptr hfn hpc _ hstack hrsp top hvalid.
+   move=> hcmd rsp_nin lt_0_stk_max halign le_ws_ws_align lp lc
+    /negP hlabel _ hbody ls ptr hfn hpc _ hstack hrsp top hvalid.
   have [s2 [hsem hsr]]: [elaborate
     exists s2,
       lsem_n lp (endpc lp fn) ls

@@ -398,7 +398,7 @@ Opaque eval_jump.
   move=> w [x e] l; apply bind_eq => // ?.
   case: uncons => [[k ks]|?] //=.
   repeat (apply bind_eq => // ?).
-  by case: ifP => _ //; rewrite eval_jumpE.
+  by rewrite eval_jumpE.
 Transparent eval_jump.
 Qed.
 

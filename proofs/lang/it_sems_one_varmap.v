@@ -409,7 +409,8 @@ Proof.
       + by apply F_throw.
       rewrite interp_bind F_iresult; apply eqit_bind; first reflexivity.
       move=> rn; rewrite /isem_repeat_loop.
-      elim: rn (Sv.empty, s) => [ | z rn ih] ks /=.
+      elim: rn (loop_kill e, with_vm s (kill_vars (loop_kill e) (evm s)))
+        => [ | z rn ih] ks /=.
       + by rewrite interp_ret; reflexivity.
       rewrite interp_bind; apply eqit_bind; last by move=> ?; apply ih.
       rewrite /isem_repeat_round interp_bind hc; apply eqit_bind.
@@ -471,7 +472,8 @@ Proof.
     + by apply F_throw.
     rewrite interp_bind F_iresult; apply eqit_bind; first reflexivity.
     move=> rn; rewrite /isem_repeat_loop.
-    elim: rn (Sv.empty, s) => [ | z rn ih] ks /=.
+    elim: rn (loop_kill e, with_vm s (kill_vars (loop_kill e) (evm s)))
+      => [ | z rn ih] ks /=.
     + by rewrite interp_ret; reflexivity.
     rewrite interp_bind; apply eqit_bind; last by move=> ?; apply ih.
     rewrite /isem_repeat_round interp_bind hc; apply eqit_bind.

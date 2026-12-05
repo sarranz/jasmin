@@ -232,11 +232,11 @@ Proof.
     rewrite (value_uinclE hulo) in hvlo'.
     rewrite (value_uinclE huhi) in hvhi'.
     by rewrite hvlo' /= hvhi' /=.
-  t_xrbindP => z v hv hz hlt <-.
+  t_xrbindP => z v hv hz <-.
   rewrite (to_intI hz) in hv.
   have [v2 hv' hu] := sem_pexpr_uincl hvm hv.
   rewrite (value_uinclE hu) in hv'.
-  by rewrite hv' /= hlt /=.
+  by rewrite hv' /=.
 Qed.
 
 Lemma init_iteration_uincl s1 s2 vm1 oi z :
