@@ -90,6 +90,102 @@ inline fn repeat_if_while() -> reg u64, reg u64 {
   return x, y;
 }
 
+// A count of zero runs no round, whether it is a constant or a variable.
+inline fn repeat_zero_const() -> reg u64, reg u64 {
+  reg u64 x y;
+  x = 5;
+  y = 6;
+  repeat 0 {
+    x += 1;
+    y += x;
+  }
+  return x, y;
+}
+
+inline fn repeat_zero_var() -> reg u64, reg u64 {
+  reg u64 x y n;
+  x = 7;
+  y = 9;
+  n = 3;
+  n -= 3;
+  repeat n {
+    x += 3;
+    y *= 2;
+  }
+  return x, y;
+}
+
+// A loop with a count of zero inside a loop that runs, and the converse.
+inline fn repeat_zero_in_nonzero() -> reg u64, reg u64 {
+  reg u64 x y;
+  x = 1;
+  y = 2;
+  repeat 3 {
+    x += 1;
+    repeat 0 {
+      x += 100;
+      y += 100;
+    }
+    y += x;
+  }
+  return x, y;
+}
+
+inline fn repeat_nonzero_in_zero() -> reg u64, reg u64 {
+  reg u64 x y;
+  x = 1;
+  y = 2;
+  repeat 0 {
+    repeat 3 {
+      x += 10;
+      y += 10;
+    }
+  }
+  return x, y;
+}
+
+// The count of the inner loop is evaluated on each entry and is zero in the
+// last round.
+inline fn repeat_inner_count_zero() -> reg u64, reg u64 {
+  reg u64 x n;
+  x = 0;
+  n = 2;
+  repeat 3 {
+    repeat n {
+      x += 1;
+    }
+    x += 10;
+    if n != 0 {
+      n -= 1;
+    }
+  }
+  return x, n;
+}
+
+inline fn repeat_one_const() -> reg u64, reg u64 {
+  reg u64 x y;
+  x = 3;
+  y = 4;
+  repeat 1 {
+    x += 2;
+    y += x;
+    y <<= 1;
+  }
+  return x, y;
+}
+
+inline fn repeat_one_var() -> reg u64, reg u64 {
+  reg u64 x y n;
+  x = 3;
+  y = 4;
+  n = 1;
+  repeat n {
+    x *= 3;
+    y += x;
+  }
+  return x, y;
+}
+
 fn step(reg u64 x y) -> reg u64, reg u64 {
   x += y;
   y ^= x;

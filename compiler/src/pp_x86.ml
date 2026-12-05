@@ -411,38 +411,25 @@ and type asm_op = X86_instr_decl.x86_op
     | Declassify_mem (len, a) ->
       declassify_mem x86_decl len a
     | BEGINLOOP _
-    | ENDLOOP _ -> assert false
+    | ENDLOOP _ ->
+      (* The only loop of the architecture is the repetition of a string
+         instruction by RCX, which the compiler turns into a single [REP]
+         instruction: any other loop reaches this point.
+         TODO: [pp_instr_r] should take the [instr_info] of the instruction,
+         so that the error can be located. *)
+      hierror ~loc:Lnone ~kind:"assembly printing"
+        "repeat loop body must be a single string instruction"
+    | REP (_, op, args) ->
+      let id =
+        instr_desc X86_decl.x86_decl X86_instr_decl.x86_op_decl (None, op)
+      in
+      let pp = id.id_pp_asm args in
+      [Instr (Format.asprintf "rep %s" (pp_name_ext pp), [])]
     | AsmOp(op, args) ->
       let id = instr_desc X86_decl.x86_decl X86_instr_decl.x86_op_decl (None, op) in
       let pp = id.id_pp_asm args in
       let name = pp_name_ext pp in
       [Instr(name, (pp_asm_args (pp_full_args pp)))]
-
-  (* The only loop of the architecture is the repetition of a string
-     instruction by RCX, which is printed as a single [rep] instruction. The
-     loop is entered by a jump to its end:
-       BEGINLOOP RCX; JMP l1; l2: STOS; l1: ENDLOOP l2 *)
-  let pp_window _name instrs =
-    match instrs with
-    | { asmi_i = BEGINLOOP count; asmi_ii = ii; _ } :: instrs' ->
-      begin match count, instrs' with
-      | LCReg RCX,
-        { asmi_i = JMP (_, l1); _ } ::
-        { asmi_i = LABEL (Label.InternalLabel, l2); _ } ::
-        { asmi_i = AsmOp ((X86_instr_decl.STOS _ as op), args); _ } ::
-        { asmi_i = LABEL (Label.InternalLabel, l1'); _ } ::
-        { asmi_i = ENDLOOP (_, l2'); _ } :: rest
-        when l1 = l1' && l2 = l2' ->
-        let id =
-          instr_desc X86_decl.x86_decl X86_instr_decl.x86_op_decl (None, op)
-        in
-        let pp = id.id_pp_asm args in
-        Some ([Instr (Format.asprintf "rep %s" (pp_name_ext pp), [])], rest)
-      | _ ->
-        hierror ~loc:(Lmore (fst ii)) ~kind:"assembly printing"
-          "repeat loop body must be a single string instruction"
-      end
-    | _ -> None
 
   let function_directives = []
 

@@ -572,6 +572,19 @@ Definition eval_ENDLOOP
     ok (st_write_ip ip.+1 (st_update_next (mem_write_loops m (k' :: ks)) s))
   else ok (st_update_next (mem_write_loops m ks) s).
 
+(* One round of the repetition per step: the instruction pointer stays on the
+   instruction until the count is zero. *)
+Definition eval_REP
+  (r : reg_t) (o : asm_op_t') (args : asm_args) (s : asm_state) :
+  exec asm_state :=
+  Let _ := assert ad_rep ErrSemUndef in
+  if s.(asm_reg) r == 0%R then ok (st_update_next s.(asm_m) s)
+  else
+    Let m := eval_op o args s.(asm_m) in
+    let k := (m.(asm_reg) r - 1)%R in
+    let m := mem_write_reg MSB_CLEAR r k m in
+    ok (st_write_ip s.(asm_ip) (st_update_next m s)).
+
 (* -------------------------------------------------------------------- *)
 Section PROG.
 
@@ -610,6 +623,7 @@ Definition eval_instr (i : asm_i_r) (s: asm_state) : exec asm_state :=
   | Jcc   lbl ct => eval_Jcc lbl ct s
   | BEGINLOOP c => eval_BEGINLOOP c s
   | ENDLOOP c lbl => eval_ENDLOOP c lbl s
+  | REP r o args => eval_REP r o args s
   | JAL d lbl =>
       if return_address_from s is Some ra then
         (* The return address is written first, then the veneer destroys
@@ -755,12 +769,25 @@ Proof.
   by rewrite mem_write_loops_invariant; symmetry; apply: hm.
 Qed.
 
+Lemma eval_REP_invariant r o args s s' :
+  eval_REP r o args s = ok s' ->
+  s ≡ s'.
+Proof.
+  rewrite /eval_REP; t_xrbindP => _.
+  case: ifP => _.
+  + by move=> /ok_inj <-.
+  rewrite /eval_op /exec_instr_op.
+  t_xrbindP => ? ? ? /mem_write_vals_invariant h <- /=.
+  by rewrite mem_write_reg_invariant.
+Qed.
+
 Lemma eval_instr_invariant (i: asm_i_r) (s s': asm_state) :
   eval_instr i s = ok s' →
   s ≡ s'.
 Proof.
   case: i =>
-    [ | ? ? | ? ? | ? | ? | ? ? | ? ? | ? | | ? ? | ? | ?? | ? | ? | ? ?] /=.
+    [ | ? ? | ? ? | ? | ? | ? ? | ? ? | ? | | ? ? | ? | ?? | ? | ? | ? ?
+    | ? ? ?] /=.
   1, 2: by move => /ok_inj <-.
   - by case: encode_label => // ? /ok_inj <-.
   - exact: eval_JMP_invariant.
@@ -783,7 +810,8 @@ Proof.
   - by move=> [<-].
   - by move=> _ [<-].
   - exact: eval_BEGINLOOP_invariant.
-  exact: eval_ENDLOOP_invariant.
+  - exact: eval_ENDLOOP_invariant.
+  exact: eval_REP_invariant.
 Qed.
 
 Lemma fetch_and_eval_invariant (s s': asm_state) :

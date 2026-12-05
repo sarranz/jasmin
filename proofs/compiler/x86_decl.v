@@ -351,6 +351,7 @@ Instance x86_decl : arch_decl register register_ext xmm_register rflag condt :=
   ; ad_loop_depth := Some 1
   ; loop_cond_t := x86_loop_cond
   ; ad_loop_commits := true
+  ; ad_rep := true
   }.
 
 Definition x86_linux_call_conv : calling_convention :=

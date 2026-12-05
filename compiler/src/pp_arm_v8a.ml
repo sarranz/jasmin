@@ -209,7 +209,8 @@ module Armv8aTarget : AsmTargetBuilder.AsmTarget with
         declassify_mem arch len a
 
     | BEGINLOOP _
-    | ENDLOOP _ -> assert false
+    | ENDLOOP _
+    | REP _ -> assert false
 
     | AsmOp (op, args) ->
         let id = instr_desc Armv8a_decl.armv8a_decl Armv8a_instr_decl.armv8a_op_decl (None, op) in
@@ -219,8 +220,6 @@ module Armv8aTarget : AsmTargetBuilder.AsmTarget with
             pp_ADR (pp_asm_arg dst) r
         | _, _ ->
             [ Instr (pp_mnemonic op, List.filter_map pp_arg pp.pp_aop_args) ]
-
-  let pp_window _ _ = None
 
 end
 

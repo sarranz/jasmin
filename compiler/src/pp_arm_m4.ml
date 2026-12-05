@@ -285,7 +285,8 @@ and type asm_op = arm_op
         declassify_mem arch len a
 
     | BEGINLOOP _
-    | ENDLOOP _ -> assert false
+    | ENDLOOP _
+    | REP _ -> assert false
 
     | AsmOp (op, args) ->
         let id = instr_desc arm_decl op_decl (None, op) in
@@ -301,8 +302,6 @@ and type asm_op = arm_op
         let name = pp_mnemonic_ext op_decl op suff args in
         let args = List.filter_map pp_arg pp.pp_aop_args in
         get_IT pp @ [ Instr (name, args) ]
-
-  let pp_window _ _ = None
 
 end
 

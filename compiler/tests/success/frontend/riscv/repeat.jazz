@@ -1,4 +1,4 @@
-// The variable count is (n % 256) + 1: a repeat count must be positive.
+// A repeat count of zero runs no round: the loop is kept by the passes.
 
 param int N = 3;
 
@@ -10,11 +10,10 @@ fn body(reg u64 x) -> reg u64 {
 export fn f(reg u64 x n) -> reg u64 {
   inline int i;
   reg u64 c = n;
-  c &= 255;
-  c += 1;
   repeat 4 { x = body(x); }
   repeat N { x += 2; }
   repeat (4 + N) { x += 3; }
+  repeat 0 { x += 4; }
   repeat c { x += 5; }
   for i = 0 to 2 { repeat 2 { x += i; } }
   repeat 2 { repeat 3 { if x != 0 { x -= 1; } } }

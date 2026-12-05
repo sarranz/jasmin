@@ -225,6 +225,7 @@ Instance riscv_decl : arch_decl register register_ext xregister rflag condt :=
   ; ad_loop_depth := None
   ; loop_cond_t := empty
   ; ad_loop_commits := false
+  ; ad_rep := false
   }.
 
 Definition riscv_linux_call_conv : calling_convention :=

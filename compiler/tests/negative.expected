@@ -2370,6 +2370,12 @@ fail/x86-64/repeat_count_in_body.jazz:
 compilation error in function repeat_count_in_body:
 register allocation: variable c holds the count of a repeat loop, is overwritten by it, and cannot be read in the loop body
 
+fail/x86-64/repeat_neg_count.jazz:
+
+"fail/x86-64/repeat_neg_count.jazz", line 5 (2-43):
+compilation error in function repeat_neg_count:
+linearization: invalid repeat loop count
+
 fail/x86-64/repeat_nested.jazz:
 
 compilation error in function repeat_nested:
@@ -2377,12 +2383,10 @@ loop depth: too many nested repeat loops for this architecture
 
 fail/x86-64/repeat_not_string.jazz:
 
-"fail/x86-64/repeat_not_string.jazz", line 5 (2-22):
 assembly printing: repeat loop body must be a single string instruction
 
 fail/x86-64/repeat_two_stos.jazz:
 
-"fail/x86-64/repeat_two_stos.jazz", line 6 (2) to line 9 (3):
 assembly printing: repeat loop body must be a single string instruction
 
 fail/x86-64/shift.jazz:
@@ -2473,4 +2477,4 @@ Statistics:
 	Parsing:     7
 	Typing:      5
 	Asm print:   3
-	Compile:   274
+	Compile:   275

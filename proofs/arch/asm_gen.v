@@ -160,6 +160,12 @@ Record asm_gen_params :=
       instr_info -> bool -> var_i -> fexpr -> cexec loop_cond_t;
       (* Assemble the arguments of the linear instruction that ends a loop into
          a condition of the end of a loop. *)
+
+    agp_rep_window_ok :
+      reg_t -> loop_cond_t -> asm_op_t' -> asm_args -> bool;
+      (* Whether a loop whose count is in the register, that ends with the
+         condition and whose body is the operation with these arguments,
+         can be replaced by the instruction [REP]. *)
   }.
 
 Context

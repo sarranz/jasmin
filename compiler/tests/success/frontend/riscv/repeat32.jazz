@@ -1,5 +1,5 @@
 // The 32-bit version of repeat.jazz, for the architectures with 32-bit words.
-// The variable count is (n % 256) + 1: a repeat count must be positive.
+// A repeat count of zero runs no round: the loop is kept by the passes.
 
 param int N = 3;
 
@@ -11,11 +11,10 @@ fn body(reg u32 x) -> reg u32 {
 export fn f(reg u32 x n) -> reg u32 {
   inline int i;
   reg u32 c = n;
-  c &= 255;
-  c += 1;
   repeat 4 { x = body(x); }
   repeat N { x += 2; }
   repeat (4 + N) { x += 3; }
+  repeat 0 { x += 4; }
   repeat c { x += c; }
   for i = 0 to 2 { repeat 2 { x += i; } }
   repeat 2 { repeat 3 { if x != 0 { x -= 1; } } }

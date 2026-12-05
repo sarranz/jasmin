@@ -22,15 +22,6 @@ module type AsmTarget = sig
     val function_tail       : asm_element list
     val pp_instr_r          : Name.t -> (reg, regx, xreg, rflag, cond, asm_op) Arch_decl.asm_i_r -> asm_element list
 
-    (* Prints a prefix of the given instructions as a whole, when the target
-       has a single instruction for it: returns the printed elements and the
-       remaining instructions. *)
-    val pp_window           :
-      Name.t ->
-      (reg, regx, xreg, rflag, cond, asm_op) Arch_decl.asm_i list ->
-      (asm_element list *
-       (reg, regx, xreg, rflag, cond, asm_op) Arch_decl.asm_i list) option
-
 end
 
 module type S = sig
@@ -67,18 +58,7 @@ module Make(Target : AsmTarget) : S
         let Arch_decl.({ asmi_i = i; asmi_ii = ii}) = instr in
         asm_debug_info ii @ Target.pp_instr_r name i
 
-    let pp_instrs name instrs =
-        let rec pp_rec acc instrs =
-            match instrs with
-            | [] -> List.concat (List.rev acc)
-            | instr :: instrs' ->
-                match Target.pp_window name instrs with
-                | Some (elts, rest) ->
-                    let ii = instr.Arch_decl.asmi_ii in
-                    pp_rec ((asm_debug_info ii @ elts) :: acc) rest
-                | None -> pp_rec (pp_instr name instr :: acc) instrs'
-        in
-        pp_rec [] instrs
+    let pp_instrs name instrs = List.concat_map (pp_instr name) instrs
 
     let pp_body name decl =pp_instrs name decl.asm_fd_body
 
