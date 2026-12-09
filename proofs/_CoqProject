@@ -47,6 +47,7 @@ arch/asm_invariant.v
 arch/asm_gen.v
 arch/asm_gen_proof.v
 arch/asm_rep.v
+arch/asm_rep_proof.v
 arch/label.v
 arch/sem_params_of_arch_extra.v
 compiler/allocation.v
