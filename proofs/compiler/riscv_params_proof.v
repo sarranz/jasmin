@@ -325,6 +325,9 @@ Proof. by move=> h; assert (h1 := inj_to_ident h). Qed.
 Lemma riscv_check_ws_correct : lip_check_ws riscv_liparams Uptr.
 Proof. done. Qed.
 
+Lemma riscv_loop_end_correct : loop_end_correct riscv_liparams.
+Proof. by move=> ox w x ec _ /=. Qed.
+
 End LINEARIZATION.
 
 Definition riscv_hliparams :
@@ -341,6 +344,7 @@ Definition riscv_hliparams :
     spec_lip_tmp                  := riscv_tmp_correct;
     spec_lip_check_ws             := riscv_check_ws_correct;
     spec_lip_check_store_ws       := riscv_check_store_ws_correct;
+    spec_lip_loop_end             := riscv_loop_end_correct;
   |}.
 
 Lemma riscv_ok_lip_tmp :

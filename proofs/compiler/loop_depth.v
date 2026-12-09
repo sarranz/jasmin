@@ -25,7 +25,9 @@ Context (callee_depth : funname -> Z).
    loop of the back end and adds no level. *)
 Fixpoint loop_depth_i_rec (d : Z) (i : instr_r) : Z :=
   match i with
-  | Cassgn _ _ _ _ | Copn _ _ _ _ | Csyscall _ _ _ | Cassert _ => d
+  | Cassgn _ _ _ _ | Copn _ _ _ _ | Cassert _ => d
+  | Csyscall _ _ _ => d (* TODO the syscall can overflow the buffer itself.
+                           We should attach a precondition for syscalls. *)
   | Cif _ c1 c2 => foldl loop_depth_I_rec (foldl loop_depth_I_rec d c2) c1
   | Cfor (FIrange _ _ _ _) c => foldl loop_depth_I_rec d c
   | Cfor (FIrepeat _) c => Z.max d (foldl loop_depth_I_rec 0 c + 1)

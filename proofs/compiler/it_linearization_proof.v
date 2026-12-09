@@ -478,6 +478,19 @@ Definition lloads_correct_aux lip_check_ws lip_tmp2 lip_lloads :=
 
 Definition lloads_correct := lloads_correct_aux (lip_check_ws liparams) (lip_tmp2 liparams) (lip_lloads liparams).
 
+(* The hook that ends a [repeat] loop: the variable is a pointer, it is
+   committed only if the one-varmap semantics kills the count variable, and
+   the condition tests that the counter, bound to the variable, is not zero. *)
+Definition loop_end_correct :=
+  forall ox w x ec,
+    (forall x0 : var_i, ox = Some x0 -> vtype x0 = aword Uptr) ->
+    lip_loop_end liparams ox = Some (w, x, ec) ->
+    [/\ vtype x = aword Uptr
+      , w -> loop_commits /\ ox = Some x
+      & forall vm (k : word Uptr) vmk,
+          set_var vm x (Vword k) = ok vmk ->
+          sem_fexpr vmk ec = ok (Vbool (k != 0%R))].
+
 Record h_linearization_params :=
   {
     spec_lip_allocate_stack_frame : allocate_stack_frame_correct;
@@ -491,6 +504,7 @@ Record h_linearization_params :=
     spec_lip_tmp     : lip_tmp liparams <> lip_tmp2 liparams;
     spec_lip_check_ws: lip_check_ws liparams Uptr;
     spec_lip_check_store_ws : forall ws, lip_check_ws liparams ws -> lip_check_store_ws liparams ws;
+    spec_lip_loop_end : loop_end_correct;
   }.
 
 (* FIXME: move this *)
@@ -1371,6 +1385,21 @@ Section LOOPS_BOUND.
     by rewrite [size (k :: lstk)]/= Nat2Z.inj_succ; lia.
   Qed.
 
+  Lemma loops_bound_i_repeat_room lstk ii e c :
+    loops_bound_i lstk (MkI ii (Cfor (FIrepeat e) c)) ->
+    exists n, hwloop_size = Some n /\ (size lstk < n)%nat.
+  Proof.
+    rewrite /loops_bound_i loop_depth_I_repeat => -[h1 h2].
+    have hnn : (0 <= loop_depth_c (callee_loop_depth p) c)%Z.
+    - exact: (loop_depth_c_nonneg (cd := callee_loop_depth p) (c := c)).
+    have hpos : (0 < Z.max 0 (loop_depth_c (callee_loop_depth p) c + 1))%Z.
+    - by lia.
+    have [n hn] := h1 hpos.
+    exists n; split => //.
+    have := h2 n hn.
+    by move=> hh; apply/ltP; lia.
+  Qed.
+
   Lemma loops_bound_i_call lstk ii xs f es fd :
     get_fundef (p_funcs p) f = Some fd ->
     (0 <= sf_max_loop_depth (f_extra fd))%Z ->
@@ -1384,6 +1413,96 @@ Section LOOPS_BOUND.
   Qed.
 
 End LOOPS_BOUND.
+
+(* The count of a [repeat] loop evaluates to a word below [wbase Uptr] in the
+   target, the same as in the source. *)
+Lemma repeat_countP e cnt ox (s : estate) z vm gd :
+  repeat_count e = Some (cnt, ox) ->
+  sem_pexpr_int gd s e = ok z ->
+  evm s <=1 vm ->
+  [/\ (0 <= z < wbase Uptr)%Z
+    , (Let v := sem_fexpr vm cnt in to_pointer v) = ok (wrepr Uptr z)
+    , (forall x, ox = Some x -> Sv.Equal (read_e e) (Sv.singleton x))
+    & (ox = None -> Sv.Equal (read_e e) Sv.empty)].
+Proof using asm_op ep hwli ovm_i sip spp syscall_state vinfo.
+  rewrite /repeat_count /sem_pexpr_int.
+  case: e => // [z0 | o a].
+  - case hb: [&& _ & _] => // -[<- <-] /=.
+    move=> [<-] _.
+    move: hb => /andP [/ZleP h1 /ZltP h2].
+    split.
+    - by lia.
+    - by rewrite /= /sem_sop1 /= truncate_word_u.
+    - by move=> x0.
+    by move=> _; rewrite /read_e /=; SvD.fsetdec.
+  case: o => // sg ws; case: sg => //; case: a => // - [x gs]; case: gs => //.
+  rewrite /=; case hb: [&& _ & _] => // -[<- <-].
+  move/andP: hb => [/eqP -> /eqP hty].
+  rewrite /=; t_xrbindP => v0 v1 hv1 h0 hz hu.
+  rewrite /get_gvar /= in hv1.
+  have [v2 hv2 huv] := get_var_uincl hu hv1.
+  move: h0; rewrite /sem_sop1 /=; t_xrbindP => w hw hv0.
+  rewrite -hv0 in hz; move: hz => /= [?]; subst z.
+  have hrange := wunsigned_range w.
+  have hw2 : to_pointer v2 = ok w.
+  - exact: (of_value_uincl_te (ty := cword Uptr) huv hw).
+  split => //.
+  - by rewrite hv2 /= hw2 wrepr_unsigned.
+  by move=> x0 [<-]; rewrite /read_e /= /read_gvar /=; SvD.fsetdec.
+Qed.
+
+Lemma repeat_count_ty e cnt ox (x : var_i) :
+  repeat_count e = Some (cnt, ox) -> ox = Some x -> vtype x = aword Uptr.
+Proof.
+  rewrite /repeat_count.
+  case: e => // [z0 | o a].
+  - by case: [&& _ & _] => // -[_ <-].
+  case: o => // sg ws; case: sg => //; case: a => // - [x' gs]; case: gs => //.
+  rewrite /=; case hb: [&& _ & _] => // -[_ <-] [<-].
+  by move/andP: hb => [_ /eqP].
+Qed.
+
+(* The variables of [K] are undefined in [vm]. *)
+Definition killed (K : Sv.t) (vm : Vm.t) :=
+  forall y, Sv.In y K -> vm.[y] = undef_addr (eval_atype (vtype y)).
+
+Lemma killed_kill_vars K vm : killed K (kill_vars K vm).
+Proof. by move=> y /Sv_memP hy; rewrite kill_varsE hy. Qed.
+
+Lemma killed_uincl K vm1 vm2 vm2' :
+  killed K vm1 -> vm1 <=1 vm2 -> vm2 =[\ K] vm2' -> vm1 <=1 vm2'.
+Proof.
+  move=> hk hu he y.
+  case hy: (Sv.mem y K).
+  - move/Sv_memP: hy => hy.
+    by rewrite (hk _ hy); apply/compat_value_uincl_undef/Vm.getP.
+  move/SvD.F.not_mem_iff: hy => hy.
+  by rewrite -(he y hy); exact: hu.
+Qed.
+
+Lemma kill_vars_uincl K vm1 vm2 :
+  vm1 <=1 vm2 -> kill_vars K vm1 <=1 vm2.
+Proof.
+  move=> hu y; rewrite kill_varsE.
+  case: ifP => _; first by apply/compat_value_uincl_undef/Vm.getP.
+  exact: hu.
+Qed.
+
+Lemma wrepr_nat_pred (n : nat) :
+  (wrepr Uptr (Z.of_nat n.+1) - 1)%R = wrepr Uptr (Z.of_nat n).
+Proof.
+  rewrite Nat2Z.inj_succ -Z.add_1_r wrepr_add.
+  by rewrite wrepr1 GRing.addrK.
+Qed.
+
+Lemma wrepr_nat_neq0 (n : nat) :
+  (Z.of_nat n < wbase Uptr)%Z -> n <> 0%nat -> wrepr Uptr (Z.of_nat n) != 0%R.
+Proof.
+  move=> hn hn0; apply/eqP => h.
+  have := congr1 wunsigned h.
+  rewrite wunsigned_repr_small; last by lia.
+  by rewrite wunsigned0; lia.
+Qed.
 
 Section PROOF.
 
@@ -2533,10 +2652,303 @@ Proof.
   by move=> ls' _ [<- hfn' hpc']; apply eqit_Ret.
 Qed.
 
+Lemma eval_Lloop_begin_ok ii cnt ls ls1 :
+  eval_instr p' (MkLI ii (Lloop_begin cnt)) ls = ok ls1 ->
+  exists k, ls1 = lnext_pc (lset_loops ls (k :: lloops ls)).
+Proof.
+  rewrite /eval_instr /=; t_xrbindP => k x _ _ n _ _ <-.
+  by exists k.
+Qed.
+
+Lemma eval_Lloop_end_cases ii w x ec L body pc ls ls2 :
+  is_linear_of fn body ->
+  find_label L body = ok pc ->
+  lfn ls = fn ->
+  eval_instr p' (MkLI ii (Lloop_end w (x, ec) L)) ls = ok ls2 ->
+  lfn ls2 = fn /\ (lpc ls2 = pc.+1 \/ lpc ls2 = (lpc ls).+1).
+Proof.
+  move=> C hfind hfn.
+  rewrite /eval_instr /=; t_xrbindP => n _ [k ks] _ /=.
+  t_xrbindP => vmk _ b v _ _ vm' _.
+  case: b => /=.
+  - rewrite hfn (eval_jumpE C) hfind /=; move=> [<-] /=.
+    by split; first by []; left.
+  move=> [<-] /=; split; first by case: w.
+  by right; case: w.
+Qed.
+
+Lemma eval_Lloop_end_ok ii w (x : var_i) ec L body pc ls k ks n :
+  is_linear_of fn body ->
+  find_label L body = ok pc ->
+  lfn ls = fn ->
+  hwloop_size = Some n ->
+  lloops ls = k :: ks ->
+  vtype x = aword Uptr ->
+  (forall vm (k : word Uptr) vmk,
+    set_var vm x (Vword k) = ok vmk ->
+    sem_fexpr vmk ec = ok (Vbool (k != 0%R))) ->
+  eval_instr p' (MkLI ii (Lloop_end w (x, ec) L)) ls =
+  ok (if k != 0%R
+      then
+        setcpc
+          (lset_loops
+             (if w then lset_vm ls (Vm.set (lvm ls) x (Vword (k - 1)%R))
+              else ls)
+             ((k - 1)%R :: ks)) fn pc.+1
+      else
+        lnext_pc
+          (lset_loops
+             (if w then lset_vm ls (Vm.set (lvm ls) x (Vword k)) else ls) ks)).
+Proof.
+  move=> C hfind hfn hn hl hty hspec.
+  rewrite /eval_instr /= hn /= hl /=.
+  have hvmk : set_var (lvm ls) x (Vword k) = ok (Vm.set (lvm ls) x (Vword k)).
+  - by apply: set_var_eq_type => //=; rewrite hty.
+  rewrite hvmk /= (hspec _ _ _ hvmk) /=.
+  case hk: (k != 0%R) => /=.
+  - have hvm' : set_var (lvm ls) x (Vword (k - 1)%R)
+                = ok (Vm.set (lvm ls) x (Vword (k - 1)%R)).
+    + by apply: set_var_eq_type => //=; rewrite hty.
+    by rewrite hvm' /= hfn (eval_jumpE C) hfind /=.
+  by rewrite hvmk /=.
+Qed.
+
+(* One round of a [repeat] loop, started at its [Lloop_end]: the test, then,
+   if the loop goes on, the body and the label before the test. *)
+Definition repeat_round (liend : linstr) (PB lc : lcmd) (ls : lstate) :
+    itree (mix_to_small_steps.CallE funname lstate +' E)
+      (lstate + lstate) :=
+  match eval_instr p' liend ls with
+  | Ok ls1 =>
+    if lpc ls1 == size PB then
+      (ls2 <- mix_ilsteps p' (pc_between_c fn PB lc) ls1;;
+       Ret (inl (lnext_pc ls2)))%itree
+    else Ret (inr ls1)
+  | Error e => Exception.throw e
+  end.
+
+Lemma repeat_loop_eutt ii lbl1 (PB lc Q : lcmd) (liend : linstr) pcs :
+  is_linear_of fn
+    ((PB ++ lc ++ [:: MkLI ii (Llabel InternalLabel lbl1)]) ++
+     [:: liend] ++ Q) ->
+  is_linear_of fn
+    ((PB ++ lc) ++ [:: MkLI ii (Llabel InternalLabel lbl1); liend] ++ Q) ->
+  pcs <= size PB ->
+  is_Lcall (li_i liend) = None ->
+  (forall ls, lfn ls = fn -> lpc ls = size PB ->
+    eutt (fun ls1 ls2 =>
+            [/\ ls1 = ls2, lfn ls1 = fn & lpc ls1 = size PB + size lc])
+      (mix_ilsteps p' (pc_between_c fn PB lc) ls)
+      (mix_ilsteps p' (pc_between_c fn PB lc) ls)) ->
+  (forall ls ls2, lfn ls = fn -> eval_instr p' liend ls = ok ls2 ->
+    lfn ls2 = fn /\ (lpc ls2 = size PB \/ lpc ls2 = (lpc ls).+1)) ->
+  forall s,
+    mix_ilsteps p' (pc_between fn pcs (size PB + size lc).+2)
+      (setcpc s fn (size PB + size lc).+1)
+    ≈ ITree.iter (repeat_round liend PB lc)
+        (setcpc s fn (size PB + size lc).+1).
+Proof.
+  move=> C3 C4 /leP hpcs hl hbody hcases s; move: s; ginit; gcofix SELF => s.
+  rewrite unfold_iter /repeat_round.
+  have hL3 : lfn (setcpc s fn (size PB + size lc).+1) = fn by [].
+  have hP3 : lpc (setcpc s fn (size PB + size lc).+1)
+             = size (PB ++ lc ++ [:: MkLI ii (Llabel InternalLabel lbl1)]).
+  + by rewrite /=; simpl_size; lia.
+  rewrite (step_mix_ilsteps_eq_itree C3 hL3 hP3) //; last by simpl_size; lia.
+  rewrite /=.
+  case hev: (eval_instr p' liend _) => [ls2 | err] /=.
+  2: { rewrite bind_throw; apply gpaco2_mon with bot2 bot2 => //.
+       gfinal; right; rewrite -/(eqit eq true true); reflexivity. }
+  have [hfn2 hc2] := hcases _ _ hL3 hev.
+  rewrite hl.
+  case hq: (lpc ls2 == size PB) => /=.
+  - move/eqP: hq => hq.
+    rewrite bind_bind; setoid_rewrite tau_euttge.
+    rewrite (mix_ilsteps_split p' (pcs':=size PB) (pce':=size PB + size lc));
+      [| by simpl_size; lia ..].
+    guclo eqit_clo_bind; econstructor.
+    + by apply: (hbody ls2 hfn2 hq).
+    move=> ls3 _ [<- hfn3 hpc3].
+    rewrite bind_ret_l /=.
+    have hP4 : lpc ls3 = size (PB ++ lc) by rewrite hpc3 size_cat.
+    rewrite (step_mix_ilsteps_eq_itree C4 hfn3 hP4) //; last by simpl_size; lia.
+    rewrite /= /eval_instr /=.
+    gstep; constructor; gfinal; left.
+    have -> : lnext_pc ls3 = setcpc ls3 fn (size PB + size lc).+1.
+    + by rewrite /lnext_pc /setcpc /= hfn3 hpc3.
+    by apply: SELF.
+  have hpc2 : lpc ls2 = (size PB + size lc).+2.
+  + case: hc2 => hpc2; first by rewrite hpc2 eqxx in hq; discriminate hq.
+    by rewrite hpc2.
+  rewrite bind_ret_l; setoid_rewrite tau_euttge.
+  rewrite mix_ilsteps_b0 // /=.
+  gstep; constructor; reflexivity.
+Qed.
+
+(* The block of a [repeat] loop is the loop begin, a jump to the end, the label
+   of the body, the body, and the label and instruction of the end. Running
+   it is the begin followed by an iteration of [repeat_round]. *)
+Lemma pre_i_repeat_aux e c0 :
+  Pc c0 ->
+  forall ii lbl lbli li P Q ls,
+  pre_i (MkI ii (Cfor (FIrepeat e) c0)) lbl lbli P li Q ->
+  lfn ls = fn -> lpc ls = size P ->
+  exists cnt ox w x ec lblc lc PB Q1,
+    [/\ repeat_count e = Some (cnt, ox)
+      , lip_loop_end liparams ox = Some (w, x, ec)
+      , pre_c c0 (next_lbl (next_lbl lbl)) lblc PB lc Q1
+      , PB = P ++ [:: MkLI ii (Lloop_begin cnt);
+                      MkLI ii (Lgoto (fn, lbl));
+                      MkLI ii (Llabel InternalLabel (next_lbl lbl))]
+      , Q1 = [:: MkLI ii (Llabel InternalLabel lbl);
+                 MkLI ii (Lloop_end w (x, ec) (next_lbl lbl))] ++ Q
+      , li = [:: MkLI ii (Lloop_begin cnt);
+                 MkLI ii (Lgoto (fn, lbl));
+                 MkLI ii (Llabel InternalLabel (next_lbl lbl))] ++ lc ++
+             [:: MkLI ii (Llabel InternalLabel lbl);
+                 MkLI ii (Lloop_end w (x, ec) (next_lbl lbl))]
+      , find_label (next_lbl lbl) (P ++ li ++ Q) = ok (size P).+2
+      , (if ox is Some x0 then v_var x0 != vrsp else true)
+      & mix_ilsteps p' (pc_between_c fn P li) ls ≈
+        match eval_instr p' (MkLI ii (Lloop_begin cnt)) ls with
+        | Ok ls1 =>
+          ITree.iter
+            (repeat_round
+               (MkLI ii (Lloop_end w (x, ec) (next_lbl lbl))) PB lc)
+            (setcpc ls1 fn (size PB + size lc).+1)
+        | Error e => Exception.throw e
+        end].
+Proof.
+  move=> ih ii lbl lbli li P Q ls [/checked_iE [fd ok_fd] /=].
+  t_xrbindP => [[cnt ox]] ok_cnt [[w x] ec] ok_ec hnrsp chk_c.
+  move: ok_ec hnrsp => /= ok_ec hnrsp.
+  rewrite ok_cnt ok_ec /=.
+  rewrite linear_c_nil.
+  case heq: (linear_c fn) (valid_c fn c0 (next_lbl (next_lbl lbl)))
+    => [lblc lc] [Lc Vc].
+  move=> [??] D C hfn hpc; subst lbli li.
+  set libegin := {| li_ii := ii; li_i := Lloop_begin cnt |}.
+  set ligoto := {| li_ii := ii; li_i := Lgoto (fn, lbl) |}.
+  set lilabel2 :=
+    {| li_ii := ii; li_i := Llabel InternalLabel (next_lbl lbl) |}.
+  set lilabel1 := {| li_ii := ii; li_i := Llabel InternalLabel lbl |}.
+  set liend :=
+    {| li_ii := ii; li_i := Lloop_end w (x, ec) (next_lbl lbl) |}.
+  set PB := P ++ [:: libegin; ligoto; lilabel2].
+  set Q1 := [:: lilabel1; liend] ++ Q.
+  have D1 : disjoint_labels (next_lbl (next_lbl lbl)) lblc PB.
+  + rewrite /PB; apply: disjoint_labels_cat.
+    + by apply: disjoint_labels_w _ _ D; rewrite /next_lbl; lia.
+    move=> lbl' range; rewrite /is_label /= orbF; apply/eqP.
+    by rewrite /next_lbl in range |- *; lia.
+  have C1 : is_linear_of fn (PB ++ lc ++ Q1).
+  + have -> : PB ++ lc ++ Q1 =
+      P ++ ([:: libegin; ligoto; lilabel2] ++ lc ++ [:: lilabel1; liend]) ++ Q.
+    + by rewrite /PB /Q1 -!catA.
+    exact: C.
+  have pre1 : pre_c c0 (next_lbl (next_lbl lbl)) lblc PB lc Q1.
+  + by split => //; rewrite /checked_c ok_fd chk_c.
+  have hfindL2 : find_label (next_lbl lbl)
+      (P ++ [:: libegin, ligoto, lilabel2 & lc ++ [:: lilabel1; liend]] ++ Q)
+      = ok (size P).+2.
+  + have hlbl2 : (lbl + 1 < lblc)%positive by move: Lc; rewrite /next_lbl; lia.
+    rewrite find_label_cat_hd; last by apply: D; rewrite /next_lbl; lia.
+    rewrite find_labelE /is_label /= find_labelE /is_label /=.
+    rewrite find_labelE /is_label /= eqxx /=.
+    by f_equal; simpl_size; lia.
+  have hnrsp' : (if ox is Some x0 then v_var x0 != vrsp else true) := hnrsp.
+  exists cnt, ox, w, x, ec, lblc, lc, PB, Q1; split => //.
+  - by case: (ox) hnrsp'.
+  rewrite (step_mix_ilsteps C) //; last by simpl_size; lia.
+  rewrite /=.
+  case hb: (eval_instr p' _ ls) => [ls1 | err] /=; last by reflexivity.
+  have [k hls1] := eval_Lloop_begin_ok hb.
+  have hfn1 : lfn ls1 = fn by rewrite hls1.
+  have hpc1 : lpc ls1 = size (P ++ [:: libegin]).
+  + by rewrite hls1 /= hpc size_cat addn1.
+  have C2 : is_linear_of fn
+      ((P ++ [:: libegin]) ++
+       [:: ligoto, lilabel2 & lc ++ [:: lilabel1; liend]] ++ Q).
+  + by rewrite -catA; exact: C.
+  have hlbl : (lbl < lblc)%positive by move: Lc; rewrite /next_lbl; lia.
+  have hfind1 : find_label lbl
+      (P ++ [:: libegin, ligoto, lilabel2 & lc ++ [:: lilabel1; liend]] ++ Q)
+      = ok (size P + (size lc).+3).
+  + rewrite find_label_cat_hd; last by apply: D; lia.
+    rewrite find_labelE /is_label /= find_labelE /is_label /=.
+    rewrite find_labelE /is_label /=.
+    rewrite /next_lbl eq_sym next_lbl_neq.
+    rewrite -catA find_label_cat_hd; last first.
+    * apply: (valid_has_not_label Vc); left; rewrite /next_lbl; lia.
+    rewrite find_labelE /is_label /= eqxx /=.
+    by f_equal; rewrite addn0.
+  rewrite (step_mix_ilsteps C2 hfn1 hpc1) //; last by simpl_size; lia.
+  rewrite /= /ligoto /eval_instr /= (eval_jumpE C) hfind1 /=.
+  have eLE : (size P + (size lc).+3).+1 = (size PB + size lc).+1.
+  + by rewrite /PB; simpl_size; lia.
+  rewrite eLE {eLE}.
+  have C3 : is_linear_of fn
+      ((PB ++ lc ++ [:: lilabel1]) ++ [:: liend] ++ Q).
+  + by move: C1; rewrite /Q1 -!catA /=.
+  have C4 : is_linear_of fn ((PB ++ lc) ++ [:: lilabel1; liend] ++ Q).
+  + by move: C1; rewrite /Q1 -!catA /=.
+  have hcases : forall ls0 ls2, lfn ls0 = fn ->
+      eval_instr p' liend ls0 = ok ls2 ->
+      lfn ls2 = fn /\ (lpc ls2 = size PB \/ lpc ls2 = (lpc ls0).+1).
+  + move=> ls0 ls2 hfn0 hev.
+    have [h1 h2] := eval_Lloop_end_cases C hfindL2 hfn0 hev.
+    split => //; case: h2 => h2; [left | right] => //.
+    by rewrite h2 /PB; simpl_size; lia.
+  have hpcs : size P <= size PB by rewrite /PB; simpl_size; lia.
+  have hbody : forall ls0, lfn ls0 = fn -> lpc ls0 = size PB ->
+      eutt (fun ls1 ls2 =>
+              [/\ ls1 = ls2, lfn ls1 = fn & lpc ls1 = size PB + size lc])
+        (mix_ilsteps p' (pc_between_c fn PB lc) ls0)
+        (mix_ilsteps p' (pc_between_c fn PB lc) ls0).
+  + by move=> ls0 hf hp; apply: ih _ _ _ _ _ _ pre1 hf hp.
+  have loop := repeat_loop_eutt C3 C4 hpcs erefl hbody hcases ls1.
+  have eLE2 : (size P + (size (lc ++ [:: lilabel1; liend])).+3)
+              = (size PB + size lc).+2.
+  + by rewrite /PB; simpl_size; lia.
+  rewrite eLE2.
+  exact: loop.
+Qed.
+
 Lemma linear_c_end_repeat :
   forall (e : pexpr) (c0 : cmd), Pc c0 -> Pi_r (Cfor (FIrepeat e) c0).
 Proof.
-Admitted. (* TODO_HWLOOP: P9 *)
+  move=> e c0 ih ii lbl lbli li P Q ls pre hfn hpc.
+  have C : is_linear_of fn (P ++ li ++ Q) by case: pre.
+  have [cnt [ox [w [x [ec [lblc [lc [PB [Q1 [ok_cnt ok_ec pre1 hPB hQ1 hli
+      hfindL2 _ heq]]]]]]]]]] := pre_i_repeat_aux ih pre hfn hpc.
+  rewrite heq.
+  case hb: (eval_instr p' _ ls) => [ls1 | err]; last by apply eqit_Vis => -[].
+  have [k hls1] := eval_Lloop_begin_ok hb.
+  apply eutt_iter' with
+    (fun a b => a = b /\ lfn a = fn /\ lpc a = (size PB + size lc).+1).
+  - move=> s _ [<- [hfn_s hpc_s]].
+    rewrite /repeat_round.
+    case hev: (eval_instr p' _ s) => [s2 | err]; last by apply eqit_Vis => -[].
+    have hcases : lfn s2 = fn /\
+        (lpc s2 = size PB \/ lpc s2 = (lpc s).+1).
+    + have [h1 h2] := eval_Lloop_end_cases C hfindL2 hfn_s hev.
+      split => //; case: h2 => h2; [left | right] => //.
+      by rewrite h2 hPB; simpl_size; lia.
+    have [hfn2 hc2] := hcases.
+    case hq: (lpc s2 == size PB) => /=.
+    + move/eqP: hq => hq.
+      apply eqit_bind' with
+        (fun ls1 ls2 =>
+           [/\ ls1 = ls2, lfn ls1 = fn & lpc ls1 = size PB + size lc]).
+      * by apply: ih _ _ _ _ _ _ pre1 hfn2 hq.
+      move=> s3 _ [<- hfn3 hpc3]; apply eqit_Ret; constructor.
+      by split => //; split; [exact: hfn3 | rewrite /= hpc3].
+    apply eqit_Ret; constructor.
+    split => //.
+    case: hc2 => hc2; first by rewrite hc2 eqxx in hq; discriminate hq.
+    by rewrite hc2 hpc_s hli hPB; simpl_size; lia.
+  by split => //; split.
+Qed.
 
 Lemma linear_c_end_for :
   forall (fi : for_iteration) (c0 : cmd), Pc c0 -> Pi_r (Cfor fi c0).
@@ -3038,6 +3450,39 @@ Lemma pre_i_while al c1 e iiw c2 :
           end)%itree ls].
 Proof.
   apply pre_i_while_aux; apply linear_c_end.
+Qed.
+
+Lemma pre_i_repeat e c0 :
+  ∀ ii lbl lbli li P Q ls,
+  pre_i (MkI ii (Cfor (FIrepeat e) c0)) lbl lbli P li Q →
+  lfn ls = fn → lpc ls = size P →
+  exists cnt ox w x ec lblc lc PB Q1,
+    [/\ repeat_count e = Some (cnt, ox)
+      , lip_loop_end liparams ox = Some (w, x, ec)
+      , pre_c c0 (next_lbl (next_lbl lbl)) lblc PB lc Q1
+      , PB = P ++ [:: MkLI ii (Lloop_begin cnt);
+                      MkLI ii (Lgoto (fn, lbl));
+                      MkLI ii (Llabel InternalLabel (next_lbl lbl))]
+      , Q1 = [:: MkLI ii (Llabel InternalLabel lbl);
+                 MkLI ii (Lloop_end w (x, ec) (next_lbl lbl))] ++ Q
+      , li = [:: MkLI ii (Lloop_begin cnt);
+                 MkLI ii (Lgoto (fn, lbl));
+                 MkLI ii (Llabel InternalLabel (next_lbl lbl))] ++ lc ++
+             [:: MkLI ii (Llabel InternalLabel lbl);
+                 MkLI ii (Lloop_end w (x, ec) (next_lbl lbl))]
+      , find_label (next_lbl lbl) (P ++ li ++ Q) = ok (size P).+2
+      , (if ox is Some x0 then v_var x0 != vrsp else true)
+      & mix_ilsteps p' (pc_between_c fn P li) ls ≈
+        match eval_instr p' (MkLI ii (Lloop_begin cnt)) ls with
+        | Ok ls1 =>
+          ITree.iter
+            (repeat_round
+               (MkLI ii (Lloop_end w (x, ec) (next_lbl lbl))) PB lc)
+            (setcpc ls1 fn (size PB + size lc).+1)
+        | Error e => Exception.throw e
+        end].
+Proof.
+  apply pre_i_repeat_aux; apply linear_c_end.
 Qed.
 
 End ILSTEPS_END.
@@ -3702,13 +4147,361 @@ End ILSTEPS_END.
     by apply/xrutt.xrutt_Ret/post_c_post_ir/(post_c_setpc hpost); rewrite size_cat.
   Qed.
 
+  (* [post_c] without the disjointness of the written variables from the
+     magic variables. *)
+  Definition post_l
+    (lstk : seq pointer) (P : lcmd) (ks1 : Sv.t * estate) (ls1 : lstate)
+    (ks2 : Sv.t * estate) (ls2 : lstate) :=
+    [/\ inv_c lstk P ks2.2 ls2
+      , Sv.Subset ks1.1 ks2.1
+      , lvm ls1 =[\ ks2.1 ] lvm ls2
+      , validw (emem ks1.2) =3 validw (emem ks2.2)
+      , stack_stable (CM:= (@CM (@_pd syscall_state ep))) ks1.2 ks2.2
+      , preserved_metadata ks1.2 (lmem ls1) (lmem ls2)
+      & target_mem_unchanged (lmem ls1) (lmem ls2)].
+
+  Lemma post_c_post_l lstk P ks1 ls1 ks2 ls2 :
+    post_c lstk P ks1 ls1 ks2 ls2 -> post_l lstk P ks1 ls1 ks2 ls2.
+  Proof.
+    move=> [hinv _ hsub hex hval hstable hpres htarget].
+    by split.
+  Qed.
+
+  Lemma post_l_trans lstk1 P1 ks2 ls2 lstk2 P2 ks1 ls1 ks3 ls3 :
+    post_l lstk1 P1 ks1 ls1 ks2 ls2 -> post_l lstk2 P2 ks2 ls2 ks3 ls3 ->
+    post_l lstk2 P2 ks1 ls1 ks3 ls3.
+  Proof.
+    move=> [] hinv1 hsub1 hex1 hval1 hstable1 hpres1 htarget1.
+    move=> [] hinv2 hsub2 hex2 hval2 hstable2 hpres2 htarget2.
+    split => //.
+    + by apply: SvD.F.Subset_trans hsub1 hsub2.
+    + by apply: eq_exT hex2; apply: eq_exI hex1.
+    + by move=> ???; rewrite hval1 hval2.
+    + by apply: stack_stable_trans hstable1 hstable2.
+    + etransitivity; first exact: hpres1.
+      by apply: preserved_metadataE hpres2.
+    move=> pr hnv hnpr.
+    rewrite (htarget1 pr hnv hnpr).
+    by rewrite (htarget2 pr hnv hnpr).
+  Qed.
+
+  Lemma post_l_post_ir lstk P s1 ls1 ks2 ls2 :
+    post_l lstk P (Sv.empty, s1) ls1 ks2 ls2 ->
+    post_ir lstk P s1 ls1 ks2 ls2.
+  Proof. case => -[] *; split => //. Qed.
+
+  Lemma post_l_size lstk P1 P2 ks1 ls1 ks2 ls2 :
+    size P1 = size P2 ->
+    post_l lstk P1 ks1 ls1 ks2 ls2 ->
+    post_l lstk P2 ks1 ls1 ks2 ls2.
+  Proof.
+    move=> hs [] [] *; split => //; split => //.
+    by rewrite -hs.
+  Qed.
+
+  (* The state of the loop at its end: the count variables are killed. *)
+  Definition loop_inv K lstk P (ks : Sv.t * estate) (ls : lstate) :=
+    [/\ inv_c lstk P ks.2 ls
+      , Sv.Subset K ks.1
+      & killed K (evm ks.2)].
+
+  Lemma inv_c_transfer lstk lstk' P P' K (ks : Sv.t * estate) ls ls' :
+    inv_c lstk P ks.2 ls ->
+    killed K (evm ks.2) ->
+    lmem ls' = lmem ls ->
+    lscs ls' = lscs ls ->
+    lvm ls =[\ K] lvm ls' ->
+    lfn ls' = fn ->
+    lpc ls' = size P' ->
+    lloops ls' = lstk' ->
+    inv_c lstk' P' ks.2 ls'.
+  Proof.
+    move=> [hmm hscs hu _ _ hrsp hsplit hmax _] hk hm hs he hfn hpc hl.
+    split => //.
+    - by rewrite hm.
+    - by rewrite hs.
+    exact: killed_uincl hk hu he.
+  Qed.
+
+  Lemma inv_c_kill lstk lstk' P P' K (ks : Sv.t * estate) ls ls' :
+    inv_c lstk P ks.2 ls ->
+    ~ Sv.In vrsp K ->
+    lmem ls' = lmem ls ->
+    lscs ls' = lscs ls ->
+    lvm ls' = lvm ls ->
+    lfn ls' = fn ->
+    lpc ls' = size P' ->
+    lloops ls' = lstk' ->
+    inv_c lstk' P' (with_vm ks.2 (kill_vars K (evm ks.2))) ls'.
+  Proof.
+    move=> [hmm hscs hu _ _ hrsp hsplit hmax _] hnk hm hs hv hfn hpc hl.
+    split => //=.
+    - by rewrite hm.
+    - by rewrite hs.
+    - by rewrite hv; exact: kill_vars_uincl.
+    rewrite kill_varsE; case: Sv_memP => [hin | _].
+    - by case: hnk.
+    exact: hrsp.
+  Qed.
+
+  Lemma post_l_same lstk lstk' P P' K (ks : Sv.t * estate) ls ls' :
+    inv_c lstk P ks.2 ls ->
+    killed K (evm ks.2) ->
+    Sv.Subset K ks.1 ->
+    lmem ls' = lmem ls ->
+    lscs ls' = lscs ls ->
+    lvm ls =[\ K] lvm ls' ->
+    lfn ls' = fn ->
+    lpc ls' = size P' ->
+    lloops ls' = lstk' ->
+    post_l lstk' P' ks ls ks ls'.
+  Proof using asm_op enough_space ep fn hliparams liparams m0 max0 ovm_i
+    p sip sp0 syscall_state vgd vrsp vrspg vrspi.
+    move=> hinv hk hsub hm hs he hfn hpc hl.
+    split.
+    - exact: inv_c_transfer hinv hk hm hs he hfn hpc hl.
+    - by SvD.fsetdec.
+    - by apply: eq_exI he; exact: hsub.
+    - by move=> ???.
+    - by reflexivity.
+    - by rewrite hm; reflexivity.
+    by rewrite hm; reflexivity.
+  Qed.
+
+  (* Writing the count variable back, if the loop commits it. *)
+  Lemma loop_commit_facts K (w : bool) (x : var_i) (ls : lstate) v :
+    (w -> Sv.In (v_var x) K) ->
+    [/\ lmem (if w then lset_vm ls (lvm ls).[x <- v] else ls) = lmem ls
+      , lscs (if w then lset_vm ls (lvm ls).[x <- v] else ls) = lscs ls
+      , lfn (if w then lset_vm ls (lvm ls).[x <- v] else ls) = lfn ls
+      , lpc (if w then lset_vm ls (lvm ls).[x <- v] else ls) = lpc ls
+      , lloops (if w then lset_vm ls (lvm ls).[x <- v] else ls) = lloops ls
+      & lvm ls =[\ K] lvm (if w then lset_vm ls (lvm ls).[x <- v] else ls)].
+  Proof.
+    move=> hw; split; try by case: w hw.
+    case: w hw => hw; last by move=> y _.
+    move=> y hy; rewrite /= Vm.setP; case: eqP => hxy //.
+    by exfalso; apply: hy; rewrite -hxy; exact: (hw erefl).
+  Qed.
+
+  (* Running the rounds of a [repeat] loop that has [rn] rounds left, from its
+     [Lloop_end]. *)
+  Lemma repeat_rounds ii (c : cmd) lstk (K : Sv.t) (w : bool) (x : var_i) ec
+      (L1 L2 : label) lbl1 lblc (PB lc Q1 body : lcmd) pc n :
+    Pc c ->
+    (forall k, loops_bound_c p (k :: lstk) c) ->
+    pre_c fn c lbl1 lblc PB lc Q1 ->
+    is_linear_of fn body ->
+    find_label L2 body = ok pc ->
+    pc.+1 = size PB ->
+    hwloop_size = Some n ->
+    vtype x = aword Uptr ->
+    (forall vm (k : word Uptr) vmk,
+      set_var vm x (Vword k) = ok vmk ->
+      sem_fexpr vmk ec = ok (Vbool (k != 0%R))) ->
+    (w -> Sv.In (v_var x) K) ->
+    ~ Sv.In vrsp K ->
+    forall rn : seq Z,
+      (Z.of_nat (size rn) < wbase Uptr)%Z ->
+      wkequiv_io
+        (loop_inv K (wrepr Uptr (Z.of_nat (size rn)) :: lstk)
+           (PB ++ lc ++ [:: MkLI ii (Llabel InternalLabel L1)]))
+        (isem_repeat_loop
+           (isem_i var_tmps (sem_F := sem_funK_rec_check var_tmps)) p K c rn)
+        (ITree.iter
+           (repeat_round fn (MkLI ii (Lloop_end w (x, ec) L2)) PB lc))
+        (post_l lstk
+           ((PB ++ lc ++ [:: MkLI ii (Llabel InternalLabel L1)]) ++
+            [:: MkLI ii (Lloop_end w (x, ec) L2)])).
+  Proof using E E0 Pc Pi Pi_r asm_op enough_space ep fn hliparams hwli
+    liparams m0 max0 ovm_i p p' rE0 sip sp0 spp syscall_state var_tmp
+    var_tmp2 var_tmps vgd vinfo vrsp vrspg vrspi wE.
+    move=> hc hb pre1 Cb hfind hpcB hn hty hspec hwK hnrsp rn.
+    elim: rn => [ | z rn ih] hlt ks ls hli.
+    - have [hinv hsub hkill] := hli.
+      have [hmm hscs hu hpc hfn hrsp hsplit hmax hloops] := hinv.
+      rewrite /isem_repeat_loop /= unfold_iter /repeat_round.
+      rewrite (eval_Lloop_end_ok ii w Cb hfind hfn hn hloops hty hspec).
+      have hk0 : (wrepr Uptr (Z.of_nat (size ([::] : seq Z))) != 0%R) = false.
+      + by rewrite /= wrepr0 eqxx.
+      rewrite hk0 /=.
+      have [hm hs hf hp hl he] := loop_commit_facts ls
+        (Vword (wrepr Uptr (Z.of_nat (size ([::] : seq Z))))) hwK.
+      have hne : ((lpc ls).+1 == size PB) = false.
+      + by apply/negbTE/eqP; rewrite hpc; simpl_size; lia.
+      rewrite /= hp hne /= bind_ret_l.
+      apply xrutt.xrutt_Ret.
+      apply: (post_l_same hinv hkill hsub).
+      + exact: hm.
+      + exact: hs.
+      + exact: he.
+      + exact: (etrans hf hfn).
+      + by rewrite /= hp hpc; simpl_size; lia.
+      by [].
+    have [hinv hsub hkill] := hli.
+    have [hmm hscs hu hpc hfn hrsp hsplit hmax hloops] := hinv.
+    have hlt' : (Z.of_nat (size rn) < wbase Uptr)%Z.
+    + by move: hlt; rewrite [size (z :: rn)]/= Nat2Z.inj_succ; lia.
+    have hk0 : wrepr Uptr (Z.of_nat (size (z :: rn))) != 0%R.
+    + apply: (wrepr_nat_neq0 hlt).
+      by move=> h; move: h; rewrite /=; lia.
+    have hpred : (wrepr Uptr (Z.of_nat (size (z :: rn))) - 1)%R
+                 = wrepr Uptr (Z.of_nat (size rn)) := wrepr_nat_pred (size rn).
+    move: hk0 hpred hloops hli hinv.
+    set k := wrepr Uptr (Z.of_nat (size (z :: rn))).
+    clearbody k => hk0 hpred hloops hli hinv.
+    rewrite /isem_repeat_loop /= unfold_iter /repeat_round.
+    rewrite (eval_Lloop_end_ok ii w Cb hfind hfn hn hloops hty hspec) hk0 /=.
+    rewrite hpcB eqxx /=.
+    rewrite !bind_bind.
+    pose ls_b := setcpc
+      (lset_loops
+         (if w then lset_vm ls (lvm ls).[x <- Vword (k - 1)%R] else ls)
+         ((k - 1)%R :: lstk)) fn (size PB).
+    have [hm hs hf hp hl he] := loop_commit_facts ls (Vword (k - 1)%R) hwK.
+    have s1 : post_l (wrepr Uptr (Z.of_nat (size rn)) :: lstk) PB ks ls ks ls_b.
+    - apply: (post_l_same hinv hkill hsub).
+      + exact: hm.
+      + exact: hs.
+      + exact: he.
+      + by [].
+      + by [].
+      by rewrite /ls_b /= hpred.
+    have [hinv_b _ _ _ _ _ _] := s1.
+    apply (xrutt_facts.xrutt_bind
+             (hc _ _ _ _ _ _ (hb _) pre1 ks ls_b hinv_b)).
+    move=> ks_b ls3 hpost.
+    have hinv3 := post_c_inv_c hpost.
+    have [hmm3 hscs3 hu3 hpc3 hfn3 hrsp3 hsplit3 hmax3 hloops3] := hinv3.
+    have hpc3' : lpc (lnext_pc ls3)
+        = size (PB ++ lc ++ [:: MkLI ii (Llabel InternalLabel L1)]).
+    - by rewrite /= hpc3; simpl_size; lia.
+    have hinv_k : inv_c (wrepr Uptr (Z.of_nat (size rn)) :: lstk)
+        (PB ++ lc ++ [:: MkLI ii (Llabel InternalLabel L1)])
+        (with_vm ks_b.2 (kill_vars K (evm ks_b.2))) (lnext_pc ls3).
+    - apply: (inv_c_kill hinv3 hnrsp).
+      + by [].
+      + by [].
+      + by [].
+      + exact: hfn3.
+      + exact: hpc3'.
+      exact: hloops3.
+    have s3 : post_l (wrepr Uptr (Z.of_nat (size rn)) :: lstk)
+        (PB ++ lc ++ [:: MkLI ii (Llabel InternalLabel L1)]) ks_b ls3
+        (Sv.union ks_b.1 K, with_vm ks_b.2 (kill_vars K (evm ks_b.2)))
+        (lnext_pc ls3).
+    - split.
+      + exact: hinv_k.
+      + by rewrite /=; SvD.fsetdec.
+      + by move=> y _.
+      + by move=> ???.
+      + by reflexivity.
+      + by reflexivity.
+      by reflexivity.
+    have hli_k : loop_inv K (wrepr Uptr (Z.of_nat (size rn)) :: lstk)
+        (PB ++ lc ++ [:: MkLI ii (Llabel InternalLabel L1)])
+        (Sv.union ks_b.1 K, with_vm ks_b.2 (kill_vars K (evm ks_b.2)))
+        (lnext_pc ls3).
+    - split.
+      + exact: hinv_k.
+      + by rewrite /=; SvD.fsetdec.
+      exact: killed_kill_vars.
+    have hstep := post_l_trans (post_l_trans s1 (post_c_post_l hpost)) s3.
+    have hih := ih hlt'
+      (Sv.union ks_b.1 K, with_vm ks_b.2 (kill_vars K (evm ks_b.2)))
+      (lnext_pc ls3) hli_k.
+    rewrite !bind_ret_l /= tau_eutt.
+    have := hih.
+    apply xrutt_facts.xrutt_weaken => //.
+    move=> ks' ls' H.
+    exact: post_l_trans hstep H.
+  Qed.
+
   Lemma Hfor_repeat :
     forall (e : pexpr) (c : cmd), Pc c -> Pi_r (Cfor (FIrepeat e) c).
-  Proof.
-  Admitted. (* TODO_HWLOOP: P9 *)
+  Proof using hliparams enough_space.
+    move=> e c hc ii lstk lbl lbli P li Q hbound hpre s1 ls1 hinv.
+    have hfn1 := inv_c_lfn hinv.
+    have hpc1 := inv_c_lpc hinv.
+    have [hmm hscs hu hpc hfn hrsp hsplit hmax hloops1] := hinv.
+    have [n [hn hroom]] := loops_bound_i_repeat_room hbound.
+    have hb : forall k, loops_bound_c p (k :: lstk) c.
+    - by move=> k; exact: loops_bound_i_repeat hbound.
+    have [cnt [ox [w [x [ec [lblc [lc [PB [Q1 [ok_cnt ok_ec pre1 hPB hQ1 hli
+        hfindL2 hnrsp0 heq]]]]]]]]]] := pre_i_repeat hpre hfn1 hpc1.
+    have hox_ty : forall x0 : var_i, ox = Some x0 -> vtype x0 = aword Uptr.
+    - by move=> x0; exact: repeat_count_ty ok_cnt.
+    have [hty hwc hspec] := spec_lip_loop_end hliparams hox_ty ok_ec.
+    have C : is_linear_of fn (P ++ li ++ Q) by case: hpre.
+    rewrite heq /= /isem_fi.
+    apply xrutt_bind_iresult_left => rn.
+    rewrite /sem_fi /=; t_xrbindP => z hz <-.
+    have [hrange hcount hread hread0] := repeat_countP ok_cnt hz hu.
+    have hwK : w -> Sv.In x (loop_kill e).
+    - move=> hw'; have [hcommit hox] := hwc hw'.
+      rewrite /loop_kill hcommit (hread x hox); SvD.fsetdec.
+    have hnk : ~ Sv.In vrsp (loop_kill e).
+    - rewrite /loop_kill; case: loop_commits; last by SvD.fsetdec.
+      case hox: ox hnrsp0 hread hread0 => [x0 | ] /= hnr hr hr0.
+      + rewrite (hr x0 erefl) => /Sv.singleton_spec h.
+        by move/eqP: hnr; apply; rewrite h.
+      + by rewrite (hr0 erefl); SvD.fsetdec.
+    have hbegin : eval_instr p' (MkLI ii (Lloop_begin cnt)) ls1
+        = ok (lnext_pc (lset_loops ls1 (wrepr Uptr z :: lstk))).
+    - rewrite /eval_instr /= hcount /= hn /=.
+      by rewrite hloops1 hroom /=.
+    rewrite hbegin.
+    have hsize : Z.of_nat (size (ziota 0 z)) = z.
+    - by rewrite size_ziota Z2Nat.id; lia.
+    have hlt : (Z.of_nat (size (ziota 0 z)) < wbase Uptr)%Z.
+    - by rewrite hsize; lia.
+    have hpcB : (size P).+2.+1 = size PB.
+    - by rewrite hPB; simpl_size; lia.
+    have hrr := repeat_rounds (ii := ii) (L1 := lbl) (L2 := next_lbl lbl)
+      (w := w) (ec := ec) (K := loop_kill e)
+      hc hb pre1 C hfindL2 hpcB hn hty hspec hwK hnk hlt.
+    rewrite hsize in hrr.
+    pose ls0 := setcpc (lnext_pc (lset_loops ls1 (wrepr Uptr z :: lstk))) fn
+      (size PB + size lc).+1.
+    have hinv0 : inv_c (wrepr Uptr z :: lstk)
+        (PB ++ lc ++ [:: MkLI ii (Llabel InternalLabel lbl)])
+        (with_vm s1 (kill_vars (loop_kill e) (evm s1))) ls0.
+    - apply: (inv_c_kill (ks := (Sv.empty, s1)) hinv hnk).
+      + by [].
+      + by [].
+      + by [].
+      + by [].
+      + by rewrite /=; simpl_size; lia.
+      by [].
+    have hli0 : loop_inv (loop_kill e) (wrepr Uptr z :: lstk)
+        (PB ++ lc ++ [:: MkLI ii (Llabel InternalLabel lbl)])
+        (loop_kill e, with_vm s1 (kill_vars (loop_kill e) (evm s1))) ls0.
+    - split.
+      + exact: hinv0.
+      + by rewrite /=; SvD.fsetdec.
+      exact: killed_kill_vars.
+    have step0 : post_l (wrepr Uptr z :: lstk)
+        (PB ++ lc ++ [:: MkLI ii (Llabel InternalLabel lbl)]) (Sv.empty, s1)
+        ls1 (loop_kill e, with_vm s1 (kill_vars (loop_kill e) (evm s1))) ls0.
+    - split.
+      + exact: hinv0.
+      + by rewrite /=; SvD.fsetdec.
+      + by move=> y _.
+      + by move=> ???.
+      + by reflexivity.
+      + by reflexivity.
+      by reflexivity.
+    have := hrr _ _ hli0.
+    apply xrutt_facts.xrutt_weaken => //.
+    move=> ks' ls' H.
+    have hsz : size ((PB ++ lc ++ [:: MkLI ii (Llabel InternalLabel lbl)]) ++
+        [:: MkLI ii (Lloop_end w (x, ec) (next_lbl lbl))]) = size (P ++ li).
+    - by rewrite hli hPB; simpl_size; lia.
+    exact: post_l_post_ir (post_l_size hsz (post_l_trans step0 H)).
+  Qed.
 
   Lemma Hfor : forall (fi : for_iteration) (c : cmd), Pc c -> Pi_r (Cfor fi c).
-  Proof.
+  Proof using hliparams enough_space.
     move=> [v dir lo hi | e] c hc; last exact: Hfor_repeat.
     by move=> > _ [/checked_iE[]].
   Qed.

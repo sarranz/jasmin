@@ -268,6 +268,21 @@ Proof. by move=> h; assert (h1 := inj_to_ident h). Qed.
 Lemma x86_check_ws_correct : lip_check_ws x86_liparams Uptr.
 Proof. done. Qed.
 
+Lemma x86_loop_end_correct : loop_end_correct x86_liparams.
+Proof.
+  move=> ox w x ec hty /=; rewrite /x86_loop_end.
+  case: ox hty => [x0 | //] hty /= [<- <- <-].
+  split.
+  - exact: hty x0 erefl.
+  - by move=> _; split.
+  move=> vm k vmk hset.
+  have hv : set_var vm x0 (Vword k) = ok vm.[x0 <- Vword k].
+  - by apply: set_var_eq_type => //=; rewrite (hty x0 erefl).
+  rewrite hv in hset; case: hset => <-.
+  by rewrite /fnonzero /= /get_var Vm.setP_eq /= /sem_sop2 /=
+    !truncate_word_u /= wrepr0.
+Qed.
+
 End LINEARIZATION.
 
 Definition x86_hliparams {call_conv : calling_convention} : h_linearization_params (ap_lip x86_params) :=
@@ -283,6 +298,7 @@ Definition x86_hliparams {call_conv : calling_convention} : h_linearization_para
     spec_lip_tmp                  := x86_tmp_correct;
     spec_lip_check_ws             := x86_check_ws_correct;
     spec_lip_check_store_ws       := x86_check_store_ws_correct;
+    spec_lip_loop_end             := x86_loop_end_correct;
   |}.
 
 Lemma x86_ok_lip_tmp :

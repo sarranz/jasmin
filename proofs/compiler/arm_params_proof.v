@@ -346,6 +346,9 @@ Proof. by move=> h; assert (h1 := inj_to_ident h). Qed.
 Lemma arm_check_ws_correct : lip_check_ws arm_liparams Uptr.
 Proof. done. Qed.
 
+Lemma arm_loop_end_correct : loop_end_correct arm_liparams.
+Proof. by move=> ox w x ec _ /=. Qed.
+
 End LINEARIZATION.
 
 Definition arm_hliparams :
@@ -362,6 +365,7 @@ Definition arm_hliparams :
     spec_lip_tmp                  := arm_tmp_correct;
     spec_lip_check_ws             := arm_check_ws_correct;
     spec_lip_check_store_ws       := arm_check_store_ws_correct;
+    spec_lip_loop_end             := arm_loop_end_correct;
   |}.
 
 Lemma arm_ok_lip_tmp :
