@@ -279,8 +279,8 @@ Proof.
   have hv : set_var vm x0 (Vword k) = ok vm.[x0 <- Vword k].
   - by apply: set_var_eq_type => //=; rewrite (hty x0 erefl).
   rewrite hv in hset; case: hset => <-.
-  by rewrite /fnonzero /= /get_var Vm.setP_eq /= /sem_sop2 /=
-    !truncate_word_u /= wrepr0.
+  rewrite /fnonzero /= /get_var Vm.setP_eq /= /sem_sop2 /=.
+  by rewrite (hty x0 erefl) /= !truncate_word_u /= wrepr0.
 Qed.
 
 End LINEARIZATION.
@@ -931,11 +931,28 @@ Proof.
   by case: args => // ? [] // ? [] //; t_xrbindP => *; subst.
 Qed.
 
+Lemma x86_assemble_loop_end_correct : assemble_loop_end_spec x86_agparams.
+Proof.
+  move=> ii w x e c /=; rewrite /x86_assemble_loop_end.
+  t_xrbindP => /and3P [-> /eqP hx he] /ok_inj <-.
+  split; first by exists RCX.
+  move=> m rr rf k vm b _ _.
+  case: e he => // o e1 e2 /= /and3P [/eqP -> {o}].
+  case: e1 => // y /eqP hy.
+  case: e2 => // o2 e3 /andP [/eqP -> {o2}].
+  case: e3 => // z /Z.eqb_eq -> {z}.
+  move: hy; rewrite -(of_varI hx) => hy /set_varP [_ _ ->].
+  rewrite /= hy /get_var Vm.setP_eq /= /sem_sop2 /= !truncate_word_u /= wrepr0.
+  move=> [<-].
+  by rewrite /x86_eval_loop_cond /RegMap.set /FinMap.set ffunE eqxx.
+Qed.
+
 Definition x86_hagparams : h_asm_gen_params (ap_agp x86_params) :=
   {|
     hagp_eval_assemble_cond := eval_assemble_cond;
     hagp_assemble_extra_op := assemble_extra_op;
     hagp_assemble_extra_sz := assemble_extra_sz;
+    hagp_assemble_loop_end := x86_assemble_loop_end_correct;
   |}.
 
 End ASM_GEN.

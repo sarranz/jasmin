@@ -1137,11 +1137,16 @@ Proof.
   by move=> ws; rewrite /assemble_slh_protect; case: ifP => // _ [<-].
 Qed.
 
+Lemma armv8a_assemble_loop_end_correct :
+  assemble_loop_end_spec armv8a_agparams.
+Proof. by move=> ii w x e c /=. Qed.
+
 Definition armv8a_hagparams : h_asm_gen_params (ap_agp armv8a_params) :=
   {|
     hagp_eval_assemble_cond := armv8a_eval_assemble_cond;
     hagp_assemble_extra_op := armv8a_assemble_extra_op;
     hagp_assemble_extra_sz := armv8a_assemble_extra_sz;
+    hagp_assemble_loop_end := armv8a_assemble_loop_end_correct;
   |}.
 
 End ASM_GEN.
