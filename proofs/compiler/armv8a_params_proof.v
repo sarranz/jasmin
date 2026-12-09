@@ -545,6 +545,9 @@ Qed.
 
 End LLOADS.
 
+Lemma armv8a_loop_end_correct : loop_end_correct armv8a_liparams.
+Proof. by move=> ox w x ec _ /=. Qed.
+
 End LINEARIZATION.
 
 Definition armv8a_hliparams :
@@ -561,6 +564,7 @@ Definition armv8a_hliparams :
     spec_lip_tmp                  := armv8a_tmp_correct;
     spec_lip_check_ws             := armv8a_check_ws_correct;
     spec_lip_check_store_ws       := armv8a_check_store_ws_correct;
+    spec_lip_loop_end             := armv8a_loop_end_correct;
   |}.
 
 Lemma armv8a_ok_lip_tmp :

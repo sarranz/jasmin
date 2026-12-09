@@ -568,6 +568,11 @@ Definition classify_cassgn (x: lval) (ty: atype) (e: pexpr) : cassign_kind :=
                        pp_s " on this architecture"])))
           (lip_loop_end liparams cnt.2)
       in
+      (* The loop may overwrite its count variable: not the stack pointer. *)
+      Let _ :=
+        assert (if cnt.2 is Some x then v_var x != rsp else true)
+          (E.ii_error ii "the count of a repeat loop is the stack pointer")
+      in
       check_c check_i c
     | Cwhile _ c e _ c' =>
       match is_bool e with
