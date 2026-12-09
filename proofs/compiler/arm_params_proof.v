@@ -1020,11 +1020,15 @@ Proof.
   by rewrite /assemble_glob_addr; t_xrbindP => -[??] _ [<-].
 Qed.
 
+Lemma arm_assemble_loop_end_correct : assemble_loop_end_spec arm_agparams.
+Proof. by move=> ii w x e c /=. Qed.
+
 Definition arm_hagparams : h_asm_gen_params (ap_agp arm_params) :=
   {|
     hagp_eval_assemble_cond := arm_eval_assemble_cond;
     hagp_assemble_extra_op := arm_assemble_extra_op;
     hagp_assemble_extra_sz := arm_assemble_extra_sz;
+    hagp_assemble_loop_end := arm_assemble_loop_end_correct;
   |}.
 
 End ASM_GEN.

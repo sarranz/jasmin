@@ -597,11 +597,16 @@ Proof.
   by case: ifP.
 Qed.
 
+Lemma riscv_assemble_loop_end_correct :
+  assemble_loop_end_spec riscv_agparams.
+Proof. by move=> ii w x e c /=. Qed.
+
 Definition riscv_hagparams : h_asm_gen_params (ap_agp riscv_params) :=
   {|
     hagp_eval_assemble_cond := riscv_eval_assemble_cond;
     hagp_assemble_extra_op := riscv_assemble_extra_op;
     hagp_assemble_extra_sz := risc_assemble_extra_sz;
+    hagp_assemble_loop_end := riscv_assemble_loop_end_correct;
   |}.
 
 End ASM_GEN.
