@@ -27,6 +27,7 @@ Require Import
   arch_extra
   asm_gen
   asm_gen_proof
+  asm_rep_proof
   sem_params_of_arch_extra.
 Require Import
   x86_decl
@@ -1034,6 +1035,164 @@ Proof.
 
   all: constructor; last by constructor.
   all: exact: word_uincl_zero_ext.
+Qed.
+
+
+(* ------------------------------------------------------------------------ *)
+(* Loops on [RCX] around a [STOS] instruction are replaced by [REP STOS]. *)
+
+Lemma x86_asm_reg_write_reg_neq f (r r' : register) sz (w : word sz)
+  (m : arch_sem.asmmem) :
+  r' <> r ->
+  arch_sem.asm_reg (arch_sem.mem_write_reg f r w m) r' =
+  arch_sem.asm_reg m r'.
+Proof.
+  move=> hne; rewrite /= /arch_sem.RegMap.set /FinMap.set ffunE.
+  by case: eqP => // e; case: hne.
+Qed.
+
+Lemma x86_mem_write_reg_comm f1 f2 (r1 r2 : register) sz1 sz2
+  (w1 : word sz1) (w2 : word sz2) (m : arch_sem.asmmem) :
+  r1 <> r2 ->
+  arch_sem.mem_write_reg f1 r1 w1 (arch_sem.mem_write_reg f2 r2 w2 m) =
+  arch_sem.mem_write_reg f2 r2 w2 (arch_sem.mem_write_reg f1 r1 w1 m).
+Proof.
+  move=> hne; case: m => rip scs mm rm rxm xm fm loops.
+  have n12 : (r1 == r2 ::>) = false by apply/negbTE/eqP.
+  have n21 : (r2 == r1 ::>) = false by apply/negbTE/eqP; exact: nesym hne.
+  congr arch_sem.AsmMem; apply/ffunP => x.
+  rewrite /= /arch_sem.RegMap.set /FinMap.set !ffunE n12 n21 /=.
+  case: (x =P r1) => [->|h1]; case: (x =P r2) => [e|h2] //=.
+  all: by rewrite n12.
+Qed.
+
+Lemma x86_mem_write_mem_write_reg al a sz (w : word sz) f (r : register) sz'
+  (x : word sz') (s : arch_sem.asmmem) :
+  arch_sem.mem_write_mem al a w (arch_sem.mem_write_reg f r x s) =
+  Let s' := arch_sem.mem_write_mem al a w s in
+  ok (arch_sem.mem_write_reg f r x s').
+Proof.
+  rewrite /arch_sem.mem_write_mem /=.
+  by case: (write (arch_sem.asm_mem s) al a w).
+Qed.
+
+Lemma x86_decode_reg_addr_write_reg f (r b : register) sz (w : word sz)
+  (m : arch_sem.asmmem) ra :
+  ad_base ra = Some b -> ad_offset ra = None -> b <> r ->
+  arch_sem.decode_reg_addr (arch_sem.mem_write_reg f r w m) ra =
+  arch_sem.decode_reg_addr m ra.
+Proof.
+  move=> hb ho hbr.
+  rewrite /arch_sem.decode_reg_addr /= hb ho /=.
+  by rewrite (x86_asm_reg_write_reg_neq f w m hbr).
+Qed.
+
+(* Writing the destination of [STOS] commutes with a write to [RCX]. *)
+Lemma x86_STOS_write_dest_RCX f sz ra (m : arch_sem.asmmem)
+  (w : word reg_size) v :
+  ad_base ra = Some RDI -> ad_offset ra = None ->
+  arch_sem.mem_write_val f [:: Addr (Areg ra)] (Eu 0, lword sz) v
+    (arch_sem.mem_write_reg MSB_CLEAR RCX w m) =
+  Let x :=
+    arch_sem.mem_write_val f [:: Addr (Areg ra)] (Eu 0, lword sz) v m
+  in
+  ok (arch_sem.mem_write_reg MSB_CLEAR RCX w x).
+Proof.
+  move=> hb ho.
+  rewrite /arch_sem.mem_write_val /=.
+  rewrite (x86_decode_reg_addr_write_reg MSB_CLEAR w m hb ho) //.
+  case: (to_word sz v) => [v0|e] //=.
+  by rewrite x86_mem_write_mem_write_reg.
+Qed.
+
+(* Writing [RDI] commutes with a write to [RCX]. *)
+Lemma x86_STOS_write_RDI_RCX f args v (x : arch_sem.asmmem)
+  (w : word reg_size) :
+  arch_sem.mem_write_val f args (R RDI, lword Uptr) v
+    (arch_sem.mem_write_reg MSB_CLEAR RCX w x) =
+  Let y := arch_sem.mem_write_val f args (R RDI, lword Uptr) v x in
+  ok (arch_sem.mem_write_reg MSB_CLEAR RCX w y).
+Proof.
+  rewrite /arch_sem.mem_write_val /=.
+  case: (to_word x86_reg_size v) => [v0|e] //=.
+  by rewrite x86_mem_write_reg_comm.
+Qed.
+
+Lemma x86_STOS_write_vals_RCX f sz ra (m : arch_sem.asmmem)
+  (w : word reg_size) vs :
+  ad_base ra = Some RDI -> ad_offset ra = None ->
+  arch_sem.mem_write_vals f (arch_sem.mem_write_reg MSB_CLEAR RCX w m)
+    [:: Addr (Areg ra)] [:: Eu 0; R RDI] [:: lword sz; lword Uptr] vs =
+  Let m' :=
+    arch_sem.mem_write_vals f m [:: Addr (Areg ra)] [:: Eu 0; R RDI]
+      [:: lword sz; lword Uptr] vs
+  in
+  ok (arch_sem.mem_write_reg MSB_CLEAR RCX w m').
+Proof.
+  move=> hb ho.
+  rewrite /arch_sem.mem_write_vals /=.
+  case: vs => [|v0 [|v1 [|v2 vs]]] //=.
+  + rewrite (x86_STOS_write_dest_RCX _ _ _ _ _ hb ho).
+    by case: arch_sem.mem_write_val.
+  + rewrite (x86_STOS_write_dest_RCX _ _ _ _ _ hb ho).
+    case: (arch_sem.mem_write_val _ _ _ v0 m) => [x|e] //=.
+    by rewrite x86_STOS_write_RDI_RCX; case: arch_sem.mem_write_val.
+  rewrite (x86_STOS_write_dest_RCX _ _ _ _ _ hb ho).
+  case: (arch_sem.mem_write_val _ _ _ v0 m) => [x|e] //=.
+  by rewrite x86_STOS_write_RDI_RCX; case: arch_sem.mem_write_val.
+Qed.
+
+Lemma x86_check_STOS_args args :
+  check_i_args_kinds check_stos args ->
+  exists ra,
+    [/\ args = [:: Addr (Areg ra)], ad_base ra = Some RDI
+      & ad_offset ra = None].
+Proof.
+  rewrite /check_i_args_kinds /check_stos /= orbF.
+  case: args => [|a [|b l]] //=;
+    rewrite /check_args_kinds /check_arg_kinds /check_arg_kind /=.
+  + rewrite orbF andbT.
+    case: a => // -[ra|ofs] //.
+    by move=> /and3P [/eqP hb /eqP ho _]; exists ra.
+  by rewrite andbF.
+Qed.
+
+Lemma x86_STOS_write_RCX sz args (m : arch_sem.asmmem) (w : word reg_size) :
+  arch_sem.eval_op (STOS sz) args (arch_sem.mem_write_reg MSB_CLEAR RCX w m) =
+  Let m' := arch_sem.eval_op (STOS sz) args m in
+  ok (arch_sem.mem_write_reg MSB_CLEAR RCX w m').
+Proof.
+  rewrite /arch_sem.eval_op /arch_sem.exec_instr_op.
+  have hid : instr_desc_op (STOS sz) = Ox86_STOS_instr.1 sz.
+  + by rewrite /instr_desc_op /=.
+  rewrite hid.
+  set d := Ox86_STOS_instr.1 sz.
+  have heq : arch_sem.eval_instr_op (asm_d := x86) d args
+               (arch_sem.mem_write_reg MSB_CLEAR RCX w m) =
+             arch_sem.eval_instr_op (asm_d := x86) d args m.
+  + rewrite /arch_sem.eval_instr_op /arch_sem.eval_args_in /d /=.
+    by rewrite !x86_asm_reg_write_reg_neq.
+  rewrite heq.
+  case hE: (arch_sem.eval_instr_op _ args m) => [vs|e] //=.
+  move: hE; rewrite /arch_sem.eval_instr_op; t_xrbindP => _ hk _ _ _ _ _.
+  have [ra [-> hb ho]] := x86_check_STOS_args hk.
+  exact: x86_STOS_write_vals_RCX.
+Qed.
+
+Lemma x86_rep_window_ok_spec :
+  rep_window_spec (agp_rep_window_ok x86_agparams).
+Proof.
+  move=> r c o args /andP [/eqP -> hs].
+  case: o hs => // sz _.
+  case: c.
+  split => //.
+  + by move=> rr rf k h; rewrite /eval_loop_cond /= /x86_eval_loop_cond /= h.
+  + move=> m m' h.
+    have := x86_STOS_write_RCX sz args m (arch_sem.asm_reg m RCX).
+    rewrite (mem_write_reg_same (erefl (arch_sem.asm_reg m RCX))) h /=.
+    move=> -[e].
+    rewrite e; exact: reg_write_get.
+  exact: x86_STOS_write_RCX.
 Qed.
 
 

@@ -39,6 +39,7 @@ Require Import
   arch_extra
   asm_gen
   asm_gen_proof
+  asm_rep_proof
   sem_params_of_arch_extra.
 Require Import lower_glob_load_proof.
 Require Import
@@ -1249,6 +1250,13 @@ Proof.
   constructor=> //=.
   by apply (truncate_word_uincl htr).
 Qed.
+
+(* ------------------------------------------------------------------------ *)
+(* No loop is replaced by a [REP] instruction. *)
+
+Lemma armv8a_rep_window_ok_spec :
+  rep_window_spec (agp_rep_window_ok armv8a_agparams).
+Proof. by move=> r c o args. Qed.
 
 (* ------------------------------------------------------------------------ *)
 
