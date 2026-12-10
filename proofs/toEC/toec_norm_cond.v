@@ -50,8 +50,8 @@ Fixpoint norm_cond_i (i : instr) : instr :=
     | Ccall xs f es => Ccall (map norm_cond_lv xs) f (map norm_cond_e es)
     | Cassert a => Cassert (norm_cond_a a)
     | Cif e c1 c2 => Cif (norm_cond_e e) (map norm_cond_i c1) (map norm_cond_i c2)
-    | Cfor x (d, lo, hi) c =>
-        Cfor x (d, norm_cond_e lo, norm_cond_e hi) (map norm_cond_i c)
+    | Cfor fi c =>
+        Cfor (map_pexpr_fi norm_cond_e fi) (map norm_cond_i c)
     | Cwhile a c1 e ii' c2 =>
         Cwhile a (map norm_cond_i c1) (norm_cond_e e) ii' (map norm_cond_i c2)
     end).

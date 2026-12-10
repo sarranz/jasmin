@@ -666,7 +666,13 @@ Proof using check_dest_body get_global_arr_init.
         (st_rel (fun _ : unit => eq) tt) => //; first by move=> ??[].
       by case: b.
 
-    + move=> x dir lo hi c hc ii /= /hc{}hc.
+    + move=> [x dir lo hi | e] c hc ii /= /hc{}hc; last first.
+      + apply wequiv_for_repeat_eq => //.
+        + by move=> > [].
+        move=> s1 s2 vs [hst] hsce.
+        have ? := estate_eq hst; subst s2.
+        move=> /=; t_xrbindP => v hv ?; subst vs.
+        by have -> := sc_pexprP hsce hv; eexists.
       apply wequiv_for_eq with (st_rel (fun _ : unit => eq) tt) => //.
       + by move=> > [].
       + move=> s1 s2 vs [hst] /aandsE_cat[hsclo hschi].

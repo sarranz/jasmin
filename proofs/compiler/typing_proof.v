@@ -930,14 +930,21 @@ Proof using Hgd Hfns.
     by rewrite (ty_expr_preserves Htye Hsem).
     by case.
   - (*Cfor*)
-    move => i dir lo hi body Hbody ?.
+    move => [i dir lo hi | e] body Hbody ?; last first.
+    + rewrite /check_cmd /allM /= /check_expr/check_expr_.
+      t_xrbindP => tye Htye /check_typeP /= /eqP ?; subst tye.
+      move => /Hbody Hbody_hoare _.
+      apply: (hoare_for_repeat (Qerr:=noerrty)) => //.
+      rewrite /sem_fi /sem_pexpr_int. apply: rhoare_noerrty => // s _.
+      apply: rbind_noerrty => //.
+      exact: (sem_to_int_noerrty Htye _ (ty_expr_progress Hgd Htye)).
     rewrite /check_cmd /allM /= /check_expr/check_expr_.
     t_xrbindP => tyi Htyi /check_typeP /= /eqP ?; subst tyi.
     move => tylo Htylo /check_typeP /= /eqP ?; subst tylo.
     move => tyhi Htyhi /check_typeP /= /eqP ?; subst tyhi.
     move => /Hbody Hbody_hoare _.
     apply: (hoare_for (Pi:=PredT) (Qerr:=noerrty)) => // [|i'].
-    - rewrite /sem_bound. apply: rhoare_noerrty => // s _.
+    - rewrite /sem_fi /sem_pexpr_int. apply: rhoare_noerrty => // s _.
       apply: rbind_noerrty => [|? _].
       - apply: (sem_to_int_noerrty Htylo _ (ty_expr_progress Hgd Htylo)) => //.
       - apply: rbind_noerrty => //.

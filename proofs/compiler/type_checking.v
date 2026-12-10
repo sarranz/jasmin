@@ -208,10 +208,14 @@ Fixpoint check_instr (p : ufun_decls) (i : instr) : cexec unit :=
     | Cif e c1 c2 => Let _ := add_iinfo ii (check_expr e abool) in
                       Let _ := check_cmd check_instr p c1 in
                       check_cmd check_instr p c2
-    | Cfor i (_ ,e1 ,e2) c => Let _ := add_iinfo ii (check_expr (Pvar (mk_lvar i)) aint) in
-                              Let _ := add_iinfo ii (check_expr e1 aint) in
-                              Let _ := add_iinfo ii (check_expr e2 aint) in
-                              check_cmd check_instr p c
+    | Cfor (FIrange i _ e1 e2) c =>
+        Let _ := add_iinfo ii (check_expr (Pvar (mk_lvar i)) aint) in
+        Let _ := add_iinfo ii (check_expr e1 aint) in
+        Let _ := add_iinfo ii (check_expr e2 aint) in
+        check_cmd check_instr p c
+    | Cfor (FIrepeat e) c =>
+        Let _ := add_iinfo ii (check_expr e aint) in
+        check_cmd check_instr p c
     | Cwhile _ c1 e _ c2 => Let _ := add_iinfo ii (check_expr e abool) in
                             Let _ := check_cmd check_instr p c1 in
                             check_cmd check_instr p c2

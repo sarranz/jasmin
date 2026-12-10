@@ -2221,7 +2221,7 @@ let leaking_funcs funcs =
     | Copn (_, _, Sopn.Opseudo_op (Pseudo_operator.Odeclassify _ | Odeclassify_mem _), _) -> true
     | Cassgn _ | Copn _ | Csyscall _ | Cassert _ -> false
     | Cif (_, c1, c2) | Cwhile (_, c1, _, _, c2) -> leaks_c s c1 || leaks_c s c2
-    | Cfor (_, _, c) -> leaks_c s c
+    | Cfor (_, c) -> leaks_c s c
     | Ccall (_, f, _) -> Sf.mem f s
   in
   let rec fix s =

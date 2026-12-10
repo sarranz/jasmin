@@ -202,6 +202,12 @@ Definition get_sopn_wt (es: pexprs) (o: sopn) : eassert :=
 (* ------------------------------------------------------------------------- *)
 (* Instructions                                                               *)
 
+Definition sc_fi (fi : for_iteration) : safety_asserts :=
+  match fi with
+  | FIrange _ _ e1 e2 => sc_pexpr e1 ++ sc_pexpr e2
+  | FIrepeat e => sc_pexpr e
+  end.
+
 Fixpoint sc_instr_ir ii (ir : instr_r) : (safety_asserts * instr_r) :=
   match ir with
   | Cassgn lv _ _ e =>
@@ -215,8 +221,8 @@ Fixpoint sc_instr_ir ii (ir : instr_r) : (safety_asserts * instr_r) :=
     (sc_lvals lvs ++ List.flat_map sc_pexpr es, ir)
   | Cif e c1 c2 =>
     (sc_pexpr e, Cif e (List.flat_map sc_instr c1) (List.flat_map sc_instr c2))
-  | Cfor x (d,e1,e2) c =>
-    (sc_pexpr e1 ++ sc_pexpr e2, Cfor x (d,e1,e2) (List.flat_map sc_instr c))
+  | Cfor fi c =>
+    (sc_fi fi, Cfor fi (List.flat_map sc_instr c))
   | Cwhile a c1 e ii_w c2 =>
     (* the condition is evaluated at the end of [c1], so its safety conditions
        are asserted there and not in front of the loop *)
@@ -260,7 +266,7 @@ Fixpoint check_dest_i (i : instr) : cexec unit :=
   | Csyscall lvs _ _ | Ccall lvs _ _ => check_lvs lvs
   | Cif _ c1 c2 | Cwhile _ c1 _ _ c2 =>
     Let _ := allM check_dest_i c1 in allM check_dest_i c2
-  | Cfor _ _ c => allM check_dest_i c
+  | Cfor _ c => allM check_dest_i c
   end.
 
 Definition sc_prog (p:_uprog) : result pp_error_loc _uprog :=

@@ -263,8 +263,9 @@ Proof.
     by apply wequiv_assert_rel_eq with checker_a_nc.
   - move=> e c1 c2 hc1 hc2 ii.
     by apply wequiv_if_rel_eq with checker_nc tt tt tt.
-  - move=> x dir lo hi c hc ii.
-    by apply wequiv_for_rel_eq with checker_nc tt tt.
+  - move=> [x dir lo hi | e] c hc ii.
+    + by apply wequiv_for_rel_eq with checker_nc tt tt.
+    by apply wequiv_for_repeat_rel_eq with checker_nc tt.
   - move=> a c1 e ii' c2 hc1 hc2 ii.
     by apply wequiv_while_rel_eq with checker_nc tt.
   move=> xs f es ii.

@@ -1424,7 +1424,7 @@ Lemma repeat_countP e cnt ox (s : estate) z vm gd :
     , (Let v := sem_fexpr vm cnt in to_pointer v) = ok (wrepr Uptr z)
     , (forall x, ox = Some x -> Sv.Equal (read_e e) (Sv.singleton x))
     & (ox = None -> Sv.Equal (read_e e) Sv.empty)].
-Proof using asm_op ep hwli ovm_i sip spp syscall_state vinfo.
+Proof using asm_op ep hwli lbll ovm_i sip spp syscall_state vinfo.
   rewrite /repeat_count /sem_pexpr_int.
   case: e => // [z0 | o a].
   - case hb: [&& _ & _] => // -[<- <-] /=.

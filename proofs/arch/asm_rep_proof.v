@@ -31,7 +31,8 @@ Context
   {call_conv : calling_convention}
   {asm_scsem : asm_syscall_sem}
   {vregs : veneer_regs_info}
-  {avs : asm_veneer_sem}.
+  {avs : asm_veneer_sem}
+  {lbll : label_layout}.
 
 Section SCAN.
 
