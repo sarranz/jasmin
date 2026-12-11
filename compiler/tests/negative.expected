@@ -2060,7 +2060,17 @@ stack allocation: this write is trivially out-of-bounds
 
 fail/typing/x86-64/arg_wrong_size.jazz:
 
-"fail/typing/x86-64/arg_wrong_size.jazz", line 14 (2-15): the expression tab has type u64[2] while u64[1] is expected
+"fail/typing/x86-64/arg_wrong_size.jazz", line 14 (2-15):
+compilation error in function test:
+type checking: the expression tab has type u64[2] while u64[1] is expected
+
+fail/typing/x86-64/array_expected.jazz:
+
+"fail/typing/x86-64/array_expected.jazz", line 3 (6-7): the expression has type u64 instead of array
+
+fail/typing/x86-64/bug_1687.jazz:
+
+"fail/typing/x86-64/bug_1687.jazz", line 2 (2-16): invalid number of arguments, 0 provided instead of 1
 
 fail/typing/x86-64/bug_488.jazz:
 
@@ -2073,11 +2083,19 @@ fail/typing/x86-64/bug_69.jazz:
 
 fail/typing/x86-64/conditional_not_bool.jazz:
 
-"fail/typing/x86-64/conditional_not_bool.jazz", line 3 (2-16): the expression x has type u64 while bool is expected
+"fail/typing/x86-64/conditional_not_bool.jazz", line 3 (2-16):
+compilation error in function main:
+type checking: the expression x has type u64 while bool is expected
 
 fail/typing/x86-64/conditional_op_mismatch.jazz:
 
 "fail/typing/x86-64/conditional_op_mismatch.jazz", line 4 (14-15): the expression has type u64 instead of bool
+
+fail/typing/x86-64/declassify_not_bool.jazz:
+
+"fail/typing/x86-64/declassify_not_bool.jazz", line 2 (2-25):
+compilation error:
+type checking: the expression x has type u64 while bool is expected
 
 fail/typing/x86-64/export_reg_array_res.jazz:
 
@@ -2097,11 +2115,15 @@ typing error: x has kind stack, only reg or reg ptr are allowed in result of non
 
 fail/typing/x86-64/flags_not_bool.jazz:
 
-"fail/typing/x86-64/flags_not_bool.jazz", line 4 (2-22): the expression x has type u64 while bool is expected
+"fail/typing/x86-64/flags_not_bool.jazz", line 4 (2-22):
+compilation error in function main:
+type checking: the expression x has type u64 while bool is expected
 
 fail/typing/x86-64/for_not_int.jazz:
 
-"fail/typing/x86-64/for_not_int.jazz", line 2 (2) to line 3 (3): the expression a has type u32 while int is expected
+"fail/typing/x86-64/for_not_int.jazz", line 2 (2) to line 3 (3):
+compilation error in function main:
+type checking: the expression a has type u32 while int is expected
 
 fail/typing/x86-64/global_in_global_def.jazz:
 
@@ -2137,11 +2159,17 @@ fail/typing/x86-64/is_var_init.jazz:
 
 fail/typing/x86-64/lval_mismatch.jazz:
 
-"fail/typing/x86-64/lval_mismatch.jazz", line 4 (2-26): the left value b has type bool while u64 is expected
+"fail/typing/x86-64/lval_mismatch.jazz", line 4 (2-26):
+compilation error in function f:
+type checking: the left value b has type bool while u64 is expected
 
 fail/typing/x86-64/lval_param.jazz:
 
 "fail/typing/x86-64/lval_param.jazz", line 4 (3-4): param variables are not allowed here
+
+fail/typing/x86-64/minmax_arity.jazz:
+
+"fail/typing/x86-64/minmax_arity.jazz", line 2 (21-24): invalid number of arguments, 1 provided instead of 2
 
 fail/typing/x86-64/nomax.jazz:
 
@@ -2173,6 +2201,10 @@ fail/typing/x86-64/subarray_non_const_len.jazz:
 
 "fail/typing/x86-64/subarray_non_const_len.jazz", line 5 (6-7): only param variables are allowed here
 
+fail/typing/x86-64/unknown_function.jazz:
+
+"fail/typing/x86-64/unknown_function.jazz", line 2 (6-7): unknown function: `g'
+
 fail/typing/x86-64/unsupported_primitive.jazz:
 
 "fail/typing/x86-64/unsupported_primitive.jazz", line 4 (10-19): can not recognize the primitive
@@ -2191,6 +2223,12 @@ fail/typing/x86-64/write_constant_pointer_subproc_array.jazz:
 "fail/typing/x86-64/write_constant_pointer_subproc_array.jazz", line 2 (2-4):
 compilation error in function foo:
 stack allocation: cannot write to the constant pointer px targetting px
+
+fail/typing/x86-64/xchg_128.jazz:
+
+"fail/typing/x86-64/xchg_128.jazz", line 5 (2-25):
+compilation error in function main:
+type checking: invalid operator, please report
 
 fail/unroll/x86-64/bug_150.jazz:
 
@@ -2228,6 +2266,10 @@ fail/x86-64/bug_1366.jazz:
 fail/x86-64/bug_1441.jazz:
 
 "fail/x86-64/bug_1441.jazz", line 3 (11-15): invalid operator >>s 4u32
+
+fail/x86-64/bug_1688.jazz:
+
+"fail/x86-64/bug_1688.jazz", line 3 (3-4): parse error
 
 fail/x86-64/cast_msb_merge.jazz:
 
@@ -2386,8 +2428,8 @@ Allowed args are:
 
 Statistics:
 	Annots:      7
-	Pretyping:  84
-	Parsing:     7
-	Typing:      5
+	Pretyping:  88
+	Parsing:     8
+	Typing:      0
 	Asm print:   1
-	Compile:   266
+	Compile:   273

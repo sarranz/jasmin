@@ -155,6 +155,8 @@ compiler/stack_alloc_proof_2.v
 compiler/stack_zeroization.v
 compiler/stack_zeroization_proof.v
 compiler/tunneling.v
+compiler/type_checking.v
+compiler/typing_proof.v
 compiler/unionfind.v
 compiler/unionfind_proof.v
 compiler/unrolling.v
@@ -212,6 +214,7 @@ lang/pseudo_operator.v
 lang/psem_facts.v
 lang/relational_logic.v
 lang/safety_common.v
+lang/safety_common_proof.v
 lang/safety_cond.v
 lang/safety_cond_facts.v
 lang/sem_op_total.v
@@ -252,10 +255,14 @@ toEC/for_to_while.v
 toEC/for_to_while_proof.v
 toEC/normalize_calls.v
 toEC/normalize_calls_proof.v
+toEC/safety.v
+toEC/safety_proof.v
 toEC/toec_cast.v
 toEC/toec_cast_proof.v
 toEC/toec_for.v
 toEC/toec_for_proof.v
+toEC/toec_norm_cond.v
+toEC/toec_norm_cond_proof.v
 toEC/toec_prog.v
 toEC/toec_proof.v
 toEC/toec_while.v
