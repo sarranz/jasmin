@@ -42,6 +42,7 @@ Context
   {sip : SemInstrParams asm_op syscall_state}
   {hwcs_i : hw_call_stack_info}
   {ovm_i : one_varmap_info} {vinfo : veneer_info}
+  {lbll: label_layout}
 .
 
 Lemma setpc_id ls :

@@ -1229,7 +1229,7 @@ let create_min_max_e op _pd loc args =
     let (e1,t1), (e2,t2) = List.at args 0, List.at args 1 in
     tt_op2 (loc, (e1, t1)) (loc, (e2,t2)) (L.mk_loc loc op)
   else
-    rs_tyerror ~loc (InvalidArgCount(2, List.length args))
+    rs_tyerror ~loc (InvalidArgCount(List.length args, 2))
 
 let extra_op_map = Map.of_seq @@ List.to_seq [
   ("min", create_min_max_e (`Min (None, None)));
@@ -2124,6 +2124,7 @@ let rec tt_instr arch_info (env : 'asm Env.env) ((pannot,pi) : S.pinstr) : 'asm 
   | (ls, xs), `Raw, { pl_desc = PEPrim (f, args) }, None when L.unloc f = "declassify" ->
       let loc = L.loc pi in
       if ls <> None || xs <> [] then rs_tyerror ~loc (string_error "declassify returns no value");
+      if List.length args <> 1 then rs_tyerror ~loc (InvalidArgCount (List.length args, 1));
       let es = tt_exprs arch_info.pd env_rhs args |> List.map fst in
       let op = Sopn.Opseudo_op (Odeclassify Type.Coq_abool) in
       [mk_i (P.Copn([], AT_keep, op, es))]

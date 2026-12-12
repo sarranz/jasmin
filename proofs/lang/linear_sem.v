@@ -43,6 +43,7 @@ Context
   {ovm_i : one_varmap_info}
   {hwcs_i : hw_call_stack_info}
   {vinfo : veneer_info}
+  {lbll: label_layout}
   (P : lprog).
 
 Definition get_label (i : linstr) : option label :=

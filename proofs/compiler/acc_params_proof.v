@@ -23,6 +23,7 @@ Require Import
 Require
   arch_sem.
 Require Import
+  label
   arch_decl
   arch_extra
   asm_gen
@@ -50,7 +51,8 @@ Context
   {syscall_state : Type}
   {sc_sem : syscall_sem syscall_state}
   {call_conv : calling_convention}
-  {vinfo : one_varmap.veneer_info}.
+  {vinfo : one_varmap.veneer_info}
+  {lbll: label_layout}.
 
 #[local] Existing Instance withsubword.
 #[local] Existing Instance direct_c.
@@ -317,7 +319,7 @@ Lemma acc_smart_addi_sem_fopns (xi : var_i) y imm s (w : wreg) :
     [/\ sem_fopns_args s (smart_addi_fopn xi y imm) = ok (with_vm s vm')
       , vm' =[\ Sv.singleton xi ] evm s
       & get_var (wdb := true) vm' xi = ok (Vword (w + wrepr reg_size imm)%R) ].
-Proof using atoI call_conv sc_sem syscall_state vinfo.
+Proof using atoI call_conv lbll sc_sem syscall_state vinfo.
   move=> hc hor hget.
   rewrite /smart_addi_fopn /smart_addi
           /acc_params_core.ACCFopn_core.smart_addi
@@ -359,7 +361,7 @@ Arguments acc_smart_addi_sem_fopns xi y imm s w _ _ _ : clear implicits.
 
 Lemma acc_spec_lip_allocate_stack_frame :
   allocate_stack_frame_correct (ap_lip acc_params).
-Proof using atoI call_conv sc_sem syscall_state vinfo.
+Proof using atoI call_conv lbll sc_sem syscall_state vinfo.
   move=> sp_rsp tmp s ts sz htmp hget /=.
   rewrite /lip_allocate_stack_frame /= /allocate_stack_frame /=.
   case: tmp htmp => [tmp [h1 h2] | _] /=.
@@ -382,7 +384,7 @@ Qed.
 
 Lemma acc_spec_lip_free_stack_frame :
   free_stack_frame_correct (ap_lip acc_params).
-Proof using atoI call_conv sc_sem syscall_state vinfo.
+Proof using atoI call_conv lbll sc_sem syscall_state vinfo.
   move=> sp_rsp tmp s ts sz htmp hget /=.
   rewrite /lip_free_stack_frame /= /free_stack_frame /=.
   case: tmp htmp => [tmp [h1 h2] | _] /=.
@@ -415,7 +417,7 @@ Lemma acc_smart_subi_sem_fopns (xi : var_i) y imm s (w : wreg) :
     [/\ sem_fopns_args s (smart_subi_fopn xi y imm) = ok (with_vm s vm')
       , vm' =[\ Sv.singleton xi ] evm s
       & get_var (wdb := true) vm' xi = ok (Vword (w - wrepr reg_size imm)%R) ].
-Proof using atoI call_conv sc_sem syscall_state vinfo.
+Proof using atoI call_conv lbll sc_sem syscall_state vinfo.
   move=> hc hor hget.
   rewrite /smart_subi_fopn /smart_subi
           /acc_params_core.ACCFopn_core.smart_subi
@@ -458,7 +460,7 @@ Arguments acc_smart_subi_sem_fopns xi y imm s w _ _ _ : clear implicits.
 
 Lemma acc_spec_lip_set_up_sp_register :
   set_up_sp_register_correct (ap_lip acc_params).
-Proof using vinfo.
+Proof using lbll vinfo.
 Local Opaque sem_fopn_args.
 move=> [[? nrsp] vi1] [[? nr] vi2] tmp ts al sz s + /= ? hc _ _ + _; subst.
 set vrsp := {| vname := nrsp |}.
@@ -585,7 +587,7 @@ Proof.
 Qed.
 
 Lemma acc_smart_addi_correct : ladd_imm_correct_aux smart_addi_fopn.
-Proof using atoI call_conv sc_sem syscall_state vinfo.
+Proof using atoI call_conv lbll sc_sem syscall_state vinfo.
   move=> [[_ xn] xii] x2 s w ofs /= -> hne hget.
   apply: acc_smart_addi_sem_fopns hget => //.
   by right => h; exact (hne h).
@@ -597,14 +599,14 @@ Lemma acc_check_store_ws_correct ws :
 Proof. done. Qed.
 
 Lemma acc_lstores_correct : lstores_correct (ap_lip acc_params).
-Proof using atoI call_conv sc_sem syscall_state vinfo.
+Proof using atoI call_conv lbll sc_sem syscall_state vinfo.
 apply/lstores_imm_dfl_correct; first exact: acc_lstore_correct.
 - exact: acc_check_store_ws_correct.
 exact: acc_smart_addi_correct.
 Qed.
 
 Lemma acc_lloads_correct : lloads_correct (ap_lip acc_params).
-Proof using atoI call_conv sc_sem syscall_state vinfo.
+Proof using atoI call_conv lbll sc_sem syscall_state vinfo.
   apply/lloads_imm_dfl_correct.
   + by apply acc_lload_correct.
   apply acc_smart_addi_correct.
@@ -1112,7 +1114,7 @@ Qed.
    cf. riscv_params_proof.v assemble_add_large_imm_correct. *)
 Lemma acc_assemble_SUBI_correct :
   assemble_extra_correct (ap_agp acc_params) SUBI.
-Proof using atoI call_conv sc_sem syscall_state vinfo.
+Proof using atoI call_conv lbll sc_sem syscall_state vinfo.
   move=> rip ii lvs args m xs ys m' s ops ops'.
   move=> hrex hexec hwle hops hmap hlom.
   move: hops; rewrite /to_asm /= /assemble_extra /assemble_SUBI.
@@ -1203,7 +1205,7 @@ Qed.
    guard unpacking. cf. acc_assemble_SUBI_correct. *)
 Lemma acc_assemble_ADD_LARGE_IMM_correct :
   assemble_extra_correct (ap_agp acc_params) ADD_LARGE_IMM.
-Proof using atoI call_conv sc_sem syscall_state vinfo.
+Proof using atoI call_conv lbll sc_sem syscall_state vinfo.
   move=> rip ii lvs args m xs ys m' s ops ops'.
   move=> hrex hexec hwle hops hmap hlom.
   move: hops; rewrite /to_asm /= /assemble_extra /assemble_ADD_LARGE_IMM.
@@ -1722,7 +1724,7 @@ Qed.
 
 Lemma acc_assemble_extra_op op :
   assemble_extra_correct (ap_agp acc_params) op.
-Proof using atoI call_conv sc_sem syscall_state vinfo.
+Proof using atoI call_conv lbll sc_sem syscall_state vinfo.
   case: op.
   + exact: acc_assemble_set0_correct.
   + exact: acc_assemble_MOV_correct.

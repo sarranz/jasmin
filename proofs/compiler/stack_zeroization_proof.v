@@ -32,7 +32,8 @@ Context
   {spp : SemPexprParams}
   {sip : SemInstrParams asm_op syscall_state}
   {hwcs_i : hw_call_stack_info}
-  {ovm_i : one_varmap_info} {vinfo : veneer_info}.
+  {ovm_i : one_varmap_info} {vinfo : veneer_info}
+  {lbll: label_layout}.
 
 Definition sz_cmd_spec rspn lbl ws_align ws stk_max cmd vars : Prop :=
   ~ Sv.In (vid rspn) vars ->

@@ -13,6 +13,7 @@ Require Import
   linear_facts
   psem.
 Require Import
+  label
   arch_decl
   arch_extra
   arch_sem
@@ -312,6 +313,7 @@ Context
   {call_conv : calling_convention}
   {hwcs_i : hw_call_stack_info}
   {vinfo : one_varmap.veneer_info}
+  {lbll: label_layout}
 .
 
 #[local] Existing Instance withsubword.

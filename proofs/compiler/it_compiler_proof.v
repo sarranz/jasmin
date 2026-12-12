@@ -12,6 +12,7 @@ Require Import
   compiler
   call_depth
   compiler_util
+  label
   psem
   psem_facts
   core_logics
@@ -69,7 +70,7 @@ Section SHARED.
 Context
   {syscall_state : Type} {sc_sem : syscall.syscall_sem syscall_state}
   `{asm_e : asm_extra} {call_conv : calling_convention} {asm_scsem : asm_syscall_sem}
-  {vregs : veneer_regs_info} {avs : asm_veneer_sem}
+  {vregs : veneer_regs_info} {avs : asm_veneer_sem} {lbll: label_layout}
   (aparams : architecture_params)
   (haparams : h_architecture_params aparams)
   (cparams : compiler_params).
@@ -208,7 +209,7 @@ Section PROOF.
 Context
   {syscall_state : Type} {sc_sem : syscall.syscall_sem syscall_state}
   `{asm_e : asm_extra} {call_conv : calling_convention} {asm_scsem : asm_syscall_sem}
-  {vregs : veneer_regs_info} {avs : asm_veneer_sem}
+  {vregs : veneer_regs_info} {avs : asm_veneer_sem} {lbll: label_layout}
   (aparams : architecture_params)
   (haparams : h_architecture_params aparams)
   (cparams : compiler_params).
@@ -426,7 +427,7 @@ Context
      IS [veneer_regs] mapped through [to_var] (asm_gen.veneer_i).  With
      -function-sections off the list is empty and no register is havoced at a
      call. *)
-  {vregs : veneer_regs_info} {avs : asm_veneer_sem}
+  {vregs : veneer_regs_info} {avs : asm_veneer_sem} {lbll: label_layout}
   (aparams : architecture_params)
   (haparams : h_architecture_params aparams)
   (cparams : compiler_params)
@@ -590,7 +591,7 @@ Lemma it_compiler_first_part {entries p p' ev fn} :
     (dc1 := indirect_c) (dc2 := direct_c)
     p p' ev ev pre_eq fn fn post_incl.
 Proof using haparams.
-rewrite /compiler_first_part; t_xrbindP => _ paw.
+rewrite /compiler_first_part; t_xrbindP => _ _ paw.
 move=> ok_paw _ _ pa0.
 move=> ok_pa0 _ _ pb.
 move=> ok_pb _ pa ok_pa pc ok_pc ok_puc ok_puc'.

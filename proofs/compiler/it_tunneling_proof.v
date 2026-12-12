@@ -30,7 +30,8 @@ Context
   {spp : SemPexprParams}
   {sip : SemInstrParams asm_op syscall_state}
   {hwcs_i : hw_call_stack_info}
-  {ovm_i : one_varmap.one_varmap_info} {vinfo : one_varmap.veneer_info}.
+  {ovm_i : one_varmap.one_varmap_info} {vinfo : one_varmap.veneer_info}
+  {lbll: label_layout}.
 
 Context (p:lprog).
 Context (p' : lprog).
