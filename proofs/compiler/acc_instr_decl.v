@@ -530,6 +530,24 @@ Variant acc_op : Type :=
 | BN_GFMUL_8_ACC_Z_VV  (* Set to zero and write to accumulator. *)
 | BN_GFMUL_8_ACCH_Z_VV (* Set to zero and write to accumulator. *)
 
+| BN_GFMUL_16          (* Multiply by scalar. *)
+| BN_GFMUL_16_ACC      (* Write to accumulator. *)
+| BN_GFMUL_16_ACCH     (* Write to accumulator. *)
+| BN_GFMUL_16_ACC_Z    (* Set to zero and write to accumulator. *)
+| BN_GFMUL_16_ACCH_Z   (* Set to zero and write to accumulator. *)
+
+| BN_GFMUL_16_INC          (* Multiply by scalar. *)
+| BN_GFMUL_16_ACC_INC      (* Write to accumulator. *)
+| BN_GFMUL_16_ACCH_INC     (* Write to accumulator. *)
+| BN_GFMUL_16_ACC_Z_INC    (* Set to zero and write to accumulator. *)
+| BN_GFMUL_16_ACCH_Z_INC   (* Set to zero and write to accumulator. *)
+
+| BN_GFMUL_16_VV        (* Multiply pointwise. *)
+| BN_GFMUL_16_ACC_VV    (* Write to accumulator. *)
+| BN_GFMUL_16_ACCH_VV   (* Write to accumulator. *)
+| BN_GFMUL_16_ACC_Z_VV  (* Set to zero and write to accumulator. *)
+| BN_GFMUL_16_ACCH_Z_VV (* Set to zero and write to accumulator. *)
+
 (* Wrappers for WSRR and WSRW. *)
 | BN_ACCR  (* Read from ACC register to wide register. *)
 | BN_ACCW  (* Write from wide register to ACC register. *)
@@ -625,6 +643,24 @@ Definition acc_op_to_string (op : acc_op) : string :=
   | BN_GFMUL_8_ACCH_VV => "BN.GFMUL.8.ACCH.VV"
   | BN_GFMUL_8_ACC_Z_VV => "BN.GFMUL.8.ACC.Z.VV"
   | BN_GFMUL_8_ACCH_Z_VV => "BN.GFMUL.8.ACCH.Z.VV"
+
+  | BN_GFMUL_16 => "BN.GFMUL.16"
+  | BN_GFMUL_16_ACC => "BN.GFMUL.16.ACC"
+  | BN_GFMUL_16_ACCH => "BN.GFMUL.16.ACCH"
+  | BN_GFMUL_16_ACC_Z => "BN.GFMUL.16.ACC.Z"
+  | BN_GFMUL_16_ACCH_Z => "BN.GFMUL.16.ACCH.Z"
+
+  | BN_GFMUL_16_INC => "BN.GFMUL.16.INC"
+  | BN_GFMUL_16_ACC_INC => "BN.GFMUL.16.ACC.INC"
+  | BN_GFMUL_16_ACCH_INC => "BN.GFMUL.16.ACCH.INC"
+  | BN_GFMUL_16_ACC_Z_INC => "BN.GFMUL.16.ACC.Z.INC"
+  | BN_GFMUL_16_ACCH_Z_INC => "BN.GFMUL.16.ACCH.Z.INC"
+
+  | BN_GFMUL_16_VV => "BN.GFMUL.16.VV"
+  | BN_GFMUL_16_ACC_VV => "BN.GFMUL.16.ACC.VV"
+  | BN_GFMUL_16_ACCH_VV => "BN.GFMUL.16.ACCH.VV"
+  | BN_GFMUL_16_ACC_Z_VV => "BN.GFMUL.16.ACC.Z.VV"
+  | BN_GFMUL_16_ACCH_Z_VV => "BN.GFMUL.16.ACCH.Z.VV"
   | BN_ACCR => "BN.ACCR"
   | BN_ACCW => "BN.ACCW"
   | BN_MODR => "BN.MODR"
@@ -2281,6 +2317,336 @@ Definition desc_BN_GFMUL_8_ACCH_Z_VV : instr_desc_t :=
     id_semi_errty := fun _ => sem_lprod_ok_error _ _;
     id_semi_safe := fun _ => sem_lprod_ok_safe _ _;
   |}.
+
+Definition desc_BN_GFMUL_16 : instr_desc_t :=
+  {|
+    id_msb_flag := MSB_MERGE;
+    id_tin := base_gfmul_tin;
+    id_in := [:: EXa 1; EXa 2; Xreg MOD ];
+    id_tout := [:: lword256 ];
+    id_out := [:: EXa 0 ];
+    id_semi := fun _ _ _ => ok (ACC_ADMIT "BN_GFMUL_16 semi");
+    id_args_kinds := ak_xreg_xreg_xreg;
+    id_nargs := 3;
+    id_str_jas := pp_s "BN_GFMUL16";
+    id_pp_asm := pp_acc_op BN_GFMUL_16;
+    id_valid := true;
+    id_safe := [::];
+    id_doit := DOIT; (* TODO_OTBN: check *)
+    id_eq_size := refl_equal;
+    id_check_dest := refl_equal;
+    id_safe_wf := refl_equal;
+    id_semi_errty := fun _ => sem_lprod_ok_error _ _;
+    id_semi_safe := fun _ => sem_lprod_ok_safe _ _;
+  |}.
+
+Definition desc_BN_GFMUL_16_ACC : instr_desc_t :=
+  {|
+    id_msb_flag := MSB_MERGE;
+    id_tin := base_gfmul_acc_tin;
+    id_in := [:: EXa 1; EXa 2; Xreg MOD; Xreg ACC];
+    id_tout := [:: lword256; lword256 ];
+    id_out := [:: EXa 0; Xreg ACC ];
+    id_semi := fun _ _ _ _ => ok (ACC_ADMIT "BN_GFMUL_16_ACC semi");
+    id_args_kinds := ak_xreg_xreg_xreg;
+    id_nargs := 3;
+    id_str_jas := pp_s "BN_GFMUL16_ACC";
+    id_pp_asm := pp_acc_op BN_GFMUL_16_ACC;
+    id_valid := true;
+    id_safe := [::];
+    id_doit := DOIT; (* TODO_OTBN: check *)
+    id_eq_size := refl_equal;
+    id_check_dest := refl_equal;
+    id_safe_wf := refl_equal;
+    id_semi_errty := fun _ => sem_lprod_ok_error _ _;
+    id_semi_safe := fun _ => sem_lprod_ok_safe _ _;
+  |}.
+
+Definition desc_BN_GFMUL_16_ACCH : instr_desc_t :=
+  {|
+    id_msb_flag := MSB_MERGE;
+    id_tin := base_gfmul_acc_tin;
+    id_in := [:: EXa 1; EXa 2; Xreg MOD; Xreg ACCH ];
+    id_tout := [:: lword256; lword256 ];
+    id_out := [:: EXa 0; Xreg ACCH ];
+    id_semi := fun _ _ _ _ => ok (ACC_ADMIT "BN_GFMUL_16_ACCH semi");
+    id_args_kinds := ak_xreg_xreg_xreg;
+    id_nargs := 3;
+    id_str_jas := pp_s "BN_GFMUL16_ACCH";
+    id_pp_asm := pp_acc_op BN_GFMUL_16_ACCH;
+    id_valid := true;
+    id_safe := [::];
+    id_doit := DOIT; (* TODO_OTBN: check *)
+    id_eq_size := refl_equal;
+    id_check_dest := refl_equal;
+    id_safe_wf := refl_equal;
+    id_semi_errty := fun _ => sem_lprod_ok_error _ _;
+    id_semi_safe := fun _ => sem_lprod_ok_safe _ _;
+  |}.
+
+Definition desc_BN_GFMUL_16_ACC_Z : instr_desc_t :=
+  {|
+    id_msb_flag := MSB_MERGE;
+    id_tin := base_gfmul_tin;
+    id_in := [:: EXa 1; EXa 2; Xreg MOD ];
+    id_tout := [:: lword256; lword256 ];
+    id_out := [:: EXa 0; Xreg ACC ];
+    id_semi := fun _ _ _ => ok (ACC_ADMIT "BN_GFMUL_16_ACC_Z semi");
+    id_args_kinds := ak_xreg_xreg_xreg;
+    id_nargs := 3;
+    id_str_jas := pp_s "BN_GFMUL16_ACC_Z";
+    id_pp_asm := pp_acc_op BN_GFMUL_16_ACC_Z;
+    id_valid := true;
+    id_safe := [::];
+    id_doit := DOIT; (* TODO_OTBN: check *)
+    id_eq_size := refl_equal;
+    id_check_dest := refl_equal;
+    id_safe_wf := refl_equal;
+    id_semi_errty := fun _ => sem_lprod_ok_error _ _;
+    id_semi_safe := fun _ => sem_lprod_ok_safe _ _;
+  |}.
+
+Definition desc_BN_GFMUL_16_ACCH_Z : instr_desc_t :=
+  {|
+    id_msb_flag := MSB_MERGE;
+    id_tin := base_gfmul_tin;
+    id_in := [:: EXa 1; EXa 2; Xreg MOD ];
+    id_tout := [:: lword256; lword256 ];
+    id_out := [:: EXa 0; Xreg ACCH ];
+    id_semi := fun _ _ _ => ok (ACC_ADMIT "BN_GFMUL_16_ACCH_Z semi");
+    id_args_kinds := ak_xreg_xreg_xreg;
+    id_nargs := 3;
+    id_str_jas := pp_s "BN_GFMUL16_ACCH_Z";
+    id_pp_asm := pp_acc_op BN_GFMUL_16_ACCH_Z;
+    id_valid := true;
+    id_safe := [::];
+    id_doit := DOIT; (* TODO_OTBN: check *)
+    id_eq_size := refl_equal;
+    id_check_dest := refl_equal;
+    id_safe_wf := refl_equal;
+    id_semi_errty := fun _ => sem_lprod_ok_error _ _;
+    id_semi_safe := fun _ => sem_lprod_ok_safe _ _;
+  |}.
+
+Definition desc_BN_GFMUL_16_INC : instr_desc_t :=
+  {|
+    id_msb_flag := MSB_MERGE;
+    id_tin := base_gfmul_tin;
+    id_in := [:: EXa 1; EXa 2; Xreg MOD ];
+    id_tout := [:: lword256; lword256 ];
+    id_out := [:: EXa 0; Xreg MOD ];
+    id_semi := fun _ _ _ => ok (ACC_ADMIT "BN_GFMUL_16_INC semi");
+    id_args_kinds := ak_xreg_xreg_xreg;
+    id_nargs := 3;
+    id_str_jas := pp_s "BN_GFMUL16_INC";
+    id_pp_asm := pp_acc_op BN_GFMUL_16_INC;
+    id_valid := true;
+    id_safe := [::];
+    id_doit := DOIT; (* TODO_OTBN: check *)
+    id_eq_size := refl_equal;
+    id_check_dest := refl_equal;
+    id_safe_wf := refl_equal;
+    id_semi_errty := fun _ => sem_lprod_ok_error _ _;
+    id_semi_safe := fun _ => sem_lprod_ok_safe _ _;
+  |}.
+
+Definition desc_BN_GFMUL_16_ACC_INC : instr_desc_t :=
+  {|
+    id_msb_flag := MSB_MERGE;
+    id_tin := base_gfmul_acc_tin;
+    id_in := [:: EXa 1; EXa 2; Xreg MOD; Xreg ACC];
+    id_tout := [:: lword256; lword256; lword256 ];
+    id_out := [:: EXa 0; Xreg ACC; Xreg MOD ];
+    id_semi := fun _ _ _ _ => ok (ACC_ADMIT "BN_GFMUL_16_ACC_INC semi");
+    id_args_kinds := ak_xreg_xreg_xreg;
+    id_nargs := 3;
+    id_str_jas := pp_s "BN_GFMUL16_ACC_INC";
+    id_pp_asm := pp_acc_op BN_GFMUL_16_ACC_INC;
+    id_valid := true;
+    id_safe := [::];
+    id_doit := DOIT; (* TODO_OTBN: check *)
+    id_eq_size := refl_equal;
+    id_check_dest := refl_equal;
+    id_safe_wf := refl_equal;
+    id_semi_errty := fun _ => sem_lprod_ok_error _ _;
+    id_semi_safe := fun _ => sem_lprod_ok_safe _ _;
+  |}.
+
+Definition desc_BN_GFMUL_16_ACCH_INC : instr_desc_t :=
+  {|
+    id_msb_flag := MSB_MERGE;
+    id_tin := base_gfmul_acc_tin;
+    id_in := [:: EXa 1; EXa 2; Xreg MOD; Xreg ACCH ];
+    id_tout := [:: lword256; lword256; lword256 ];
+    id_out := [:: EXa 0; Xreg ACCH; Xreg MOD ];
+    id_semi := fun _ _ _ _ => ok (ACC_ADMIT "BN_GFMUL_16_ACCH_INC semi");
+    id_args_kinds := ak_xreg_xreg_xreg;
+    id_nargs := 3;
+    id_str_jas := pp_s "BN_GFMUL16_ACCH_INC";
+    id_pp_asm := pp_acc_op BN_GFMUL_16_ACCH_INC;
+    id_valid := true;
+    id_safe := [::];
+    id_doit := DOIT; (* TODO_OTBN: check *)
+    id_eq_size := refl_equal;
+    id_check_dest := refl_equal;
+    id_safe_wf := refl_equal;
+    id_semi_errty := fun _ => sem_lprod_ok_error _ _;
+    id_semi_safe := fun _ => sem_lprod_ok_safe _ _;
+  |}.
+
+Definition desc_BN_GFMUL_16_ACC_Z_INC : instr_desc_t :=
+  {|
+    id_msb_flag := MSB_MERGE;
+    id_tin := base_gfmul_tin;
+    id_in := [:: EXa 1; EXa 2; Xreg MOD ];
+    id_tout := [:: lword256; lword256; lword256 ];
+    id_out := [:: EXa 0; Xreg ACC; Xreg MOD ];
+    id_semi := fun _ _ _ => ok (ACC_ADMIT "BN_GFMUL_16_ACC_Z_INC semi");
+    id_args_kinds := ak_xreg_xreg_xreg;
+    id_nargs := 3;
+    id_str_jas := pp_s "BN_GFMUL16_ACC_Z_INC";
+    id_pp_asm := pp_acc_op BN_GFMUL_16_ACC_Z_INC;
+    id_valid := true;
+    id_safe := [::];
+    id_doit := DOIT; (* TODO_OTBN: check *)
+    id_eq_size := refl_equal;
+    id_check_dest := refl_equal;
+    id_safe_wf := refl_equal;
+    id_semi_errty := fun _ => sem_lprod_ok_error _ _;
+    id_semi_safe := fun _ => sem_lprod_ok_safe _ _;
+  |}.
+
+Definition desc_BN_GFMUL_16_ACCH_Z_INC : instr_desc_t :=
+  {|
+    id_msb_flag := MSB_MERGE;
+    id_tin := base_gfmul_tin;
+    id_in := [:: EXa 1; EXa 2; Xreg MOD ];
+    id_tout := [:: lword256; lword256; lword256 ];
+    id_out := [:: EXa 0; Xreg ACCH; Xreg MOD ];
+    id_semi := fun _ _ _ => ok (ACC_ADMIT "BN_GFMUL_16_ACCH_Z_INC semi");
+    id_args_kinds := ak_xreg_xreg_xreg;
+    id_nargs := 3;
+    id_str_jas := pp_s "BN_GFMUL16_ACCH_Z_INC";
+    id_pp_asm := pp_acc_op BN_GFMUL_16_ACCH_Z_INC;
+    id_valid := true;
+    id_safe := [::];
+    id_doit := DOIT; (* TODO_OTBN: check *)
+    id_eq_size := refl_equal;
+    id_check_dest := refl_equal;
+    id_safe_wf := refl_equal;
+    id_semi_errty := fun _ => sem_lprod_ok_error _ _;
+    id_semi_safe := fun _ => sem_lprod_ok_safe _ _;
+  |}.
+
+Definition desc_BN_GFMUL_16_VV : instr_desc_t :=
+  {|
+    id_msb_flag := MSB_MERGE;
+    id_tin := base_gfmul_tin;
+    id_in := [:: EXa 1; EXa 2; Xreg MOD ];
+    id_tout := [:: lword256 ];
+    id_out := [:: EXa 0 ];
+    id_semi := fun _ _ _ => ok (ACC_ADMIT "BN_GFMUL_16_VV semi");
+    id_args_kinds := ak_xreg_xreg_xreg;
+    id_nargs := 3;
+    id_str_jas := pp_s "BN_GFMUL16_VV";
+    id_pp_asm := pp_acc_op BN_GFMUL_16_VV;
+    id_valid := true;
+    id_safe := [::];
+    id_doit := DOIT; (* TODO_OTBN: check *)
+    id_eq_size := refl_equal;
+    id_check_dest := refl_equal;
+    id_safe_wf := refl_equal;
+    id_semi_errty := fun _ => sem_lprod_ok_error _ _;
+    id_semi_safe := fun _ => sem_lprod_ok_safe _ _;
+  |}.
+
+Definition desc_BN_GFMUL_16_ACC_VV : instr_desc_t :=
+  {|
+    id_msb_flag := MSB_MERGE;
+    id_tin := base_gfmul_acc_tin;
+    id_in := [:: EXa 1; EXa 2; Xreg MOD; Xreg ACC ];
+    id_tout := [:: lword256; lword256 ];
+    id_out := [:: EXa 0; Xreg ACC ];
+    id_semi := fun _ _ _ _ => ok (ACC_ADMIT "BN_GFMUL_16_ACC_VV semi");
+    id_args_kinds := ak_xreg_xreg_xreg;
+    id_nargs := 3;
+    id_str_jas := pp_s "BN_GFMUL16_ACC_VV";
+    id_pp_asm := pp_acc_op BN_GFMUL_16_ACC_VV;
+    id_valid := true;
+    id_safe := [::];
+    id_doit := DOIT; (* TODO_OTBN: check *)
+    id_eq_size := refl_equal;
+    id_check_dest := refl_equal;
+    id_safe_wf := refl_equal;
+    id_semi_errty := fun _ => sem_lprod_ok_error _ _;
+    id_semi_safe := fun _ => sem_lprod_ok_safe _ _;
+  |}.
+
+Definition desc_BN_GFMUL_16_ACCH_VV : instr_desc_t :=
+  {|
+    id_msb_flag := MSB_MERGE;
+    id_tin := base_gfmul_acc_tin;
+    id_in := [:: EXa 1; EXa 2; Xreg MOD; Xreg ACCH ];
+    id_tout := [:: lword256; lword256 ];
+    id_out := [:: EXa 0; Xreg ACCH ];
+    id_semi := fun _ _ _ _ => ok (ACC_ADMIT "BN_GFMUL_16_ACCH_VV semi");
+    id_args_kinds := ak_xreg_xreg_xreg;
+    id_nargs := 3;
+    id_str_jas := pp_s "BN_GFMUL16_ACCH_VV";
+    id_pp_asm := pp_acc_op BN_GFMUL_16_ACCH_VV;
+    id_valid := true;
+    id_safe := [::];
+    id_doit := DOIT; (* TODO_OTBN: check *)
+    id_eq_size := refl_equal;
+    id_check_dest := refl_equal;
+    id_safe_wf := refl_equal;
+    id_semi_errty := fun _ => sem_lprod_ok_error _ _;
+    id_semi_safe := fun _ => sem_lprod_ok_safe _ _;
+  |}.
+
+Definition desc_BN_GFMUL_16_ACC_Z_VV : instr_desc_t :=
+  {|
+    id_msb_flag := MSB_MERGE;
+    id_tin := base_gfmul_tin;
+    id_in := [:: EXa 1; EXa 2; Xreg MOD ];
+    id_tout := [:: lword256; lword256 ];
+    id_out := [:: EXa 0; Xreg ACC ];
+    id_semi := fun _ _ _ => ok (ACC_ADMIT "BN_GFMUL_16_ACC_Z_VV semi");
+    id_args_kinds := ak_xreg_xreg_xreg;
+    id_nargs := 3;
+    id_str_jas := pp_s "BN_GFMUL16_ACC_Z_VV";
+    id_pp_asm := pp_acc_op BN_GFMUL_16_ACC_Z_VV;
+    id_valid := true;
+    id_safe := [::];
+    id_doit := DOIT; (* TODO_OTBN: check *)
+    id_eq_size := refl_equal;
+    id_check_dest := refl_equal;
+    id_safe_wf := refl_equal;
+    id_semi_errty := fun _ => sem_lprod_ok_error _ _;
+    id_semi_safe := fun _ => sem_lprod_ok_safe _ _;
+  |}.
+
+Definition desc_BN_GFMUL_16_ACCH_Z_VV : instr_desc_t :=
+  {|
+    id_msb_flag := MSB_MERGE;
+    id_tin := base_gfmul_tin;
+    id_in := [:: EXa 1; EXa 2; Xreg MOD ];
+    id_tout := [:: lword256; lword256 ];
+    id_out := [:: EXa 0; Xreg ACCH ];
+    id_semi := fun _ _ _ => ok (ACC_ADMIT "desc_BN_GFMUL_16_ACCH_Z_VV semi");
+    id_args_kinds := ak_xreg_xreg_xreg;
+    id_nargs := 3;
+    id_str_jas := pp_s "BN_GFMUL16_ACCH_Z_VV";
+    id_pp_asm := pp_acc_op BN_GFMUL_16_ACCH_Z_VV;
+    id_valid := true;
+    id_safe := [::];
+    id_doit := DOIT; (* TODO_OTBN: check *)
+    id_eq_size := refl_equal;
+    id_check_dest := refl_equal;
+    id_safe_wf := refl_equal;
+    id_semi_errty := fun _ => sem_lprod_ok_error _ _;
+    id_semi_safe := fun _ => sem_lprod_ok_safe _ _;
+  |}.
 End GFMUL.
 
 (* This is used to read and write [MOD] and [ACC].
@@ -2705,6 +3071,24 @@ Definition desc_acc_op (op : acc_op) : instr_desc_t :=
   | BN_GFMUL_8_ACC_Z_VV => desc_BN_GFMUL_8_ACC_Z_VV
   | BN_GFMUL_8_ACCH_Z_VV => desc_BN_GFMUL_8_ACCH_Z_VV
 
+  | BN_GFMUL_16 => desc_BN_GFMUL_16
+  | BN_GFMUL_16_ACC => desc_BN_GFMUL_16_ACC
+  | BN_GFMUL_16_ACCH => desc_BN_GFMUL_16_ACCH
+  | BN_GFMUL_16_ACC_Z => desc_BN_GFMUL_16_ACC_Z
+  | BN_GFMUL_16_ACCH_Z => desc_BN_GFMUL_16_ACCH_Z
+
+  | BN_GFMUL_16_INC => desc_BN_GFMUL_16_INC
+  | BN_GFMUL_16_ACC_INC => desc_BN_GFMUL_16_ACC_INC
+  | BN_GFMUL_16_ACCH_INC => desc_BN_GFMUL_16_ACCH_INC
+  | BN_GFMUL_16_ACC_Z_INC => desc_BN_GFMUL_16_ACC_Z_INC
+  | BN_GFMUL_16_ACCH_Z_INC => desc_BN_GFMUL_16_ACCH_Z_INC
+
+  | BN_GFMUL_16_VV => desc_BN_GFMUL_16_VV
+  | BN_GFMUL_16_ACC_VV => desc_BN_GFMUL_16_ACC_VV
+  | BN_GFMUL_16_ACCH_VV => desc_BN_GFMUL_16_ACCH_VV
+  | BN_GFMUL_16_ACC_Z_VV => desc_BN_GFMUL_16_ACC_Z_VV
+  | BN_GFMUL_16_ACCH_Z_VV => desc_BN_GFMUL_16_ACCH_Z_VV
+
   | BN_ACCR => desc_BN_WSR BN_ACCR ACC true
   | BN_ACCW => desc_BN_WSR BN_ACCW ACC false
   | BN_MODR => desc_BN_WSR BN_MODR MOD true
@@ -2857,6 +3241,25 @@ Section PRIM_STRING.
       ; (get_name BN_GFMUL_8_ACCH_Z_VV, prim_acc_none BN_GFMUL_8_ACCH_Z_VV)
     ].
 
+  Let bn_gfmul_16 :=
+    let get_name op := (desc_acc_op op).(id_str_jas) tt in
+    [:: (get_name BN_GFMUL_16, prim_acc_none BN_GFMUL_16)
+      ; (get_name BN_GFMUL_16_ACC, prim_acc_none BN_GFMUL_16_ACC)
+      ; (get_name BN_GFMUL_16_ACCH, prim_acc_none BN_GFMUL_16_ACCH)
+      ; (get_name BN_GFMUL_16_ACC_Z, prim_acc_none BN_GFMUL_16_ACC_Z)
+      ; (get_name BN_GFMUL_16_ACCH_Z, prim_acc_none BN_GFMUL_16_ACCH_Z)
+      ; (get_name BN_GFMUL_16_INC, prim_acc_none BN_GFMUL_16_INC)
+      ; (get_name BN_GFMUL_16_ACC_INC, prim_acc_none BN_GFMUL_16_ACC_INC)
+      ; (get_name BN_GFMUL_16_ACCH_INC, prim_acc_none BN_GFMUL_16_ACCH_INC)
+      ; (get_name BN_GFMUL_16_ACC_Z_INC, prim_acc_none BN_GFMUL_16_ACC_Z_INC)
+      ; (get_name BN_GFMUL_16_ACCH_Z_INC, prim_acc_none BN_GFMUL_16_ACCH_Z_INC)
+      ; (get_name BN_GFMUL_16_VV, prim_acc_none BN_GFMUL_16_VV)
+      ; (get_name BN_GFMUL_16_ACC_VV, prim_acc_none BN_GFMUL_16_ACC_VV)
+      ; (get_name BN_GFMUL_16_ACCH_VV, prim_acc_none BN_GFMUL_16_ACCH_VV)
+      ; (get_name BN_GFMUL_16_ACC_Z_VV, prim_acc_none BN_GFMUL_16_ACC_Z_VV)
+      ; (get_name BN_GFMUL_16_ACCH_Z_VV, prim_acc_none BN_GFMUL_16_ACCH_Z_VV)
+    ].
+
   Definition acc_prim_string : seq (string * prim_constructor acc_op) :=
     Eval vm_compute in
     [seq (replace_dot s, p)
@@ -2870,7 +3273,8 @@ Section PRIM_STRING.
         ++ bn_mulqacc_prim_string
         ++ bn_lid_prim_string
         ++ bn_sid_prim_string
-        ++ bn_gfmul_8 ].
+        ++ bn_gfmul_8
+        ++ bn_gfmul_16 ].
 
 End PRIM_STRING.
 

@@ -1,0 +1,35 @@
+export fn bn_gfmul16(reg u256 x y) -> reg u256 {
+    reg u32 idx mod_32;
+    reg u256 acc acch mod r z;
+
+    ?{}, z = #set0_256();
+    mod = #BN_MODW(z); // BN.WSRW
+
+    mod_32 = 0x1002b; // li x31, 0x1002b (x^16 + x^5 + x^3 + x + 1)
+    mod = #MOD0W(mod, mod_32); // csrrw x0, mod0, x31
+
+    idx = 0;  // li x31, 0
+    mod = #MOD1W(mod, idx);  // csrrw x0, mod1, x31
+
+    r = #BN_GFMUL16(x, y, mod);
+    r, mod = #BN_GFMUL16_INC(r, y, mod);
+    r = #BN_GFMUL16_VV(r, y, mod);
+
+    r, acc = #BN_GFMUL16_ACC_Z(r, y, mod);
+    r, acc, mod = #BN_GFMUL16_ACC_Z_INC(r, y, mod);
+    r, acch = #BN_GFMUL16_ACCH_Z(r, y, mod);
+    r, acch, mod = #BN_GFMUL16_ACCH_Z_INC(r, y, mod);
+
+    r, acc = #BN_GFMUL16_ACC_Z_VV(r, y, mod);
+    r, acch = #BN_GFMUL16_ACCH_Z_VV(r, y, mod);
+
+    r, acc = #BN_GFMUL16_ACC(r, y, mod, acc);
+    r, acc, mod = #BN_GFMUL16_ACC_INC(r, y, mod, acc);
+    r, acch = #BN_GFMUL16_ACCH(r, y, mod, acch);
+    r, acch, mod = #BN_GFMUL16_ACCH_INC(r, y, mod, acch);
+
+    r, acc = #BN_GFMUL16_ACC_VV(r, y, mod, acc);
+    r, acch = #BN_GFMUL16_ACCH_VV(r, y, mod, acch);
+
+    return r;
+}
