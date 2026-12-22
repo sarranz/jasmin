@@ -364,14 +364,25 @@ Proof.
   by case: ty.
 Qed.
 
-Lemma semi_to_atype_wf (tin tout : seq ltype) safe init err :
+Lemma semi_to_atype_wf (tin tout : seq ltype) (safe init : seq safety_cond) err :
   [&& all (safety_cond_wt (map eval_ltype tin)) safe,
       all (safety_cond_wt (map eval_ltype tin)) init,
       ssrnat.eqn (size init) (size tout) & ~~ is_ErrType err] ->
-  [&& all (safety_cond_wt (map eval_atype (map atype_of_ltype tin))) safe,
+  [&& all (safety_assert_wt (map eval_atype (map atype_of_ltype tin))) (map ICond safe),
       all (safety_cond_wt (map eval_atype (map atype_of_ltype tin))) init,
       ssrnat.eqn (size init) (size (map atype_of_ltype tout)) & ~~ is_ErrType err].
-Proof. by rewrite map_eval_atype_of_ltype size_map. Qed.
+Proof. by rewrite map_eval_atype_of_ltype size_map all_map. Qed.
+
+(* The transport of the types keeps [init_dflt]. *)
+Lemma semi_to_atype_init_dflt (tin tout : seq ltype) init
+    (f : sem_prod (map eval_ltype tin) (sem_tuple_t (map eval_ltype tout))) :
+  init_dflt (map eval_ltype tin) (map eval_ltype tout) init f ->
+  init_dflt (map eval_atype (map atype_of_ltype tin)) (map eval_atype (map atype_of_ltype tout))
+    init (semi_to_atype_t f).
+Proof.
+  rewrite /semi_to_atype_t; move: (computational_eq _) (computational_eq _).
+  by move=> e1 e2; case: _ / e1; case: _ / e2.
+Qed.
 
 Definition get_instr_desc (o: extended_op) : instruction_desc :=
  match o with
@@ -384,12 +395,13 @@ Definition get_instr_desc (o: extended_op) : instruction_desc :=
     ; conflicts:= [::]
     ; tout     := map atype_of_ltype id.(id_tout)
     ; i_semi_total := semi_to_atype_t id.(id_semi_total)
-    ; i_safe   := id.(id_safe)
+    ; i_safe   := map ICond id.(id_safe)
     ; i_err    := id.(id_err)
     ; i_init   := id.(id_init)
     ; i_valid  := id.(id_valid)
     ; i_doit   := id.(id_doit)
     ; i_wf     := semi_to_atype_wf id.(id_wf)
+    ; i_init_dflt := semi_to_atype_init_dflt id.(id_init_dflt)
     ; semu     := @vuincl_app_sopn_v _ _ _ (is_not_carr_ltype _)
    |}
  | ExtOp o => asm_op_instr o

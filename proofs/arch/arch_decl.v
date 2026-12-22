@@ -154,13 +154,6 @@ Notation sem_lprod ts tr := (sem_prod (map eval_ltype ts) tr).
 Notation sem_ltuple ts := (sem_tuple (map eval_ltype ts)).
 Notation sem_ltuple_t ts := (sem_tuple_t (map eval_ltype ts)).
 
-(* Value given by the total semantics ([id_semi_total]) to a flag that the
-   instruction leaves undefined. It is filtered out by [id_init], so its value
-   never reaches the semantics; it mirrors the abstract [undefined_flag] of the
-   EasyCrypt model (eclib/JWord.ec). *)
-Definition undefined_flag : bool := false.
-Global Opaque undefined_flag.
-
 Section DECL.
 
 Context {reg regx xreg rflag cond} `{arch : arch_decl reg regx xreg rflag cond}.
@@ -572,6 +565,8 @@ Record instr_desc_t := {
   id_wf         : [&& all (safety_cond_wt (map eval_ltype id_tin)) id_safe,
                       all (safety_cond_wt (map eval_ltype id_tin)) id_init,
                       ssrnat.eqn (size id_init) (size id_tout) & ~~ is_ErrType id_err];
+  (* See [i_init_dflt] in sopn.v. *)
+  id_init_dflt  : init_dflt (map eval_ltype id_tin) (map eval_ltype id_tout) id_init id_semi_total;
 }.
 
 (* Semantics of an instruction (only deals with values): the safety conditions
@@ -579,7 +574,7 @@ Record instr_desc_t := {
    initialisation conditions, one per output. *)
 Definition id_semi {sm : SemMode} (d : instr_desc_t) :
     sem_lprod d.(id_tin) (exec (sem_ltuple d.(id_tout))) :=
-  mk_semi d.(id_safe) d.(id_err) d.(id_init) d.(id_semi_total).
+  mk_semi (map ICond d.(id_safe)) d.(id_err) d.(id_init) d.(id_semi_total).
 
 (* -------------------------------------------------------------------- *)
 (* Architecture operand declaration. *)
@@ -665,12 +660,12 @@ Fixpoint apply_lprod (A B : Type) (f : A -> B) (ts:list Type) : lprod ts A -> lp
   | t :: ts' => fun g x => apply_lprod f (g x)
   end.
 
-Lemma instr_desc_aux1 ws (id_in id_out : list arg_desc) (id_tin id_tout : list ltype) :
+Lemma extend_size_eq_size ws (id_in id_out : list arg_desc) (id_tin id_tout : list ltype) :
   ((size id_in == size id_tin) && (size id_out == size id_tout)) ->
   ((size id_in == size id_tin) && (size id_out == size (map (extend_size ws) id_tout))).
 Proof. by rewrite size_map. Qed.
 
-Lemma instr_desc_aux2 ws (id_out : list arg_desc) (id_tout : list ltype) :
+Lemma extend_size_check_dest ws (id_out : list arg_desc) (id_tout : list ltype) :
   all2 check_arg_dest id_out id_tout ->
   all2 check_arg_dest id_out (map (extend_size ws) id_tout).
 Proof.
@@ -680,7 +675,7 @@ Proof.
   by rewrite /extend_size /check_arg_dest; case: a => //; case: ifP.
 Qed.
 
-Lemma instr_desc_aux3 ws (id_tin id_tout : list ltype) (safe init : seq safety_cond) err :
+Lemma extend_size_wf ws (id_tin id_tout : list ltype) (safe init : seq safety_cond) err :
   [&& all (safety_cond_wt (map eval_ltype id_tin)) safe,
       all (safety_cond_wt (map eval_ltype id_tin)) init,
       ssrnat.eqn (size init) (size id_tout) & ~~ is_ErrType err] ->
@@ -688,6 +683,19 @@ Lemma instr_desc_aux3 ws (id_tin id_tout : list ltype) (safe init : seq safety_c
       all (safety_cond_wt (map eval_ltype id_tin)) init,
       ssrnat.eqn (size init) (size (map (extend_size ws) id_tout)) & ~~ is_ErrType err].
 Proof. by rewrite size_map. Qed.
+
+(* [extend_tuple_t] only changes words, [dflt_mask_tuple] only booleans. *)
+Lemma extend_dflt_mask_tuple ws tout mask (t : sem_ltuple_t tout) :
+  dflt_mask_tuple (map eval_ltype (map (extend_size ws) tout)) mask (extend_tuple_t ws t)
+  = extend_tuple_t ws (dflt_mask_tuple (map eval_ltype tout) mask t).
+Proof.
+  have hot : forall t1 b (x : sem_lt t1),
+    dflt_ot b (wextend_size_t ws x) = wextend_size_t ws (dflt_ot b x).
+  + by case => //= ws1 b w; case: (ws1 <= ws)%CMP.
+  elim: tout mask t => // t1 tout hrec mask t.
+  case: tout hrec t => [ | t2 tout] hrec t; first by apply hot.
+  by case: t => x ts /=; congr pair; [apply hot | apply hrec].
+Qed.
 
 Definition is_not_CAmem (cond : arg_kind) :=
   match cond with
@@ -727,7 +735,13 @@ Definition extend_sem {tin tout : seq ltype} ws
 Definition extend_sem_t {tin tout : seq ltype} ws
   (f : sem_lprod tin (sem_ltuple_t tout)) :
     sem_lprod tin (sem_ltuple_t (map (extend_size ws) tout)) :=
-  apply_lprod (@extend_tuple_t ws tout) f.
+  sem_prod_app f (@extend_tuple_t ws tout).
+
+Lemma extend_size_init_dflt ws (id_tin id_tout : list ltype) init (f : sem_lprod id_tin (sem_ltuple_t id_tout)) :
+  init_dflt (map eval_ltype id_tin) (map eval_ltype id_tout) init f ->
+  init_dflt (map eval_ltype id_tin) (map eval_ltype (map (extend_size ws) id_tout)) init
+    (extend_sem_t ws f).
+Proof. by apply: init_dflt_aux_sem_prod_app => vs t h; rewrite extend_dflt_mask_tuple h. Qed.
 
 Definition can_zeroextend (d:instr_desc_t) :=
   (d.(id_msb_flag) == MSB_CLEAR).
@@ -750,9 +764,9 @@ Definition instr_desc (o:asm_op_msb_t) : instr_desc_t :=
        id_semi_total := extend_sem_t ws d.(id_semi_total);
        id_args_kinds := exclude_mem d.(id_args_kinds) d.(id_out) ;
        id_nargs      := d.(id_nargs);
-       id_eq_size    := instr_desc_aux1 ws d.(id_eq_size);
+       id_eq_size    := extend_size_eq_size ws d.(id_eq_size);
        id_str_jas    := d.(id_str_jas);
-       id_check_dest := instr_desc_aux2 ws d.(id_check_dest);
+       id_check_dest := extend_size_check_dest ws d.(id_check_dest);
        id_safe       := d.(id_safe);
        id_err        := d.(id_err);
        (* [extend_size] does not change the boolean outputs, hence the
@@ -760,7 +774,8 @@ Definition instr_desc (o:asm_op_msb_t) : instr_desc_t :=
        id_init       := d.(id_init);
        id_doit       := d.(id_doit);
        id_pp_asm     := d.(id_pp_asm);
-       id_wf         := instr_desc_aux3 ws d.(id_wf);
+       id_wf         := extend_size_wf ws d.(id_wf);
+       id_init_dflt  := extend_size_init_dflt ws d.(id_init_dflt);
     |}
   else
     d.

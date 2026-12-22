@@ -206,6 +206,7 @@ Definition desc_ADD_LARGE_IMM : instruction_desc :=
        @values.vuincl_app_sopn_v ctin [:: cty ]
          (@mk_semi _ ctin [:: cty ] [::] ErrSemUndef [:: IBool true ] semi)
          refl_equal
+   ; i_init_dflt := init_dflt_true erefl erefl;
    |}.
 
 Definition desc_swap_large (fg : bn_flag_group) : instruction_desc :=
@@ -247,6 +248,7 @@ Definition desc_BN_SELECT_MASKED : instruction_desc :=
       @values.vuincl_app_sopn_v ctin [:: cty ]
         (@mk_semi _ ctin [:: cty ] [::] ErrSemUndef [:: IBool true ] semi)
         refl_equal;
+    i_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 (* [conflicts] forces the two inputs into different registers:
@@ -276,6 +278,7 @@ Definition desc_zeroize_masked_small : instruction_desc :=
        @values.vuincl_app_sopn_v ctin [:: cty ]
          (@mk_semi _ ctin [:: cty ] [::] ErrSemUndef [:: IBool true ] semi)
          refl_equal
+   ; i_init_dflt := init_dflt_true erefl erefl
    |}.
 
 Definition desc_zeroize_masked_large (fg : bn_flag_group) : instruction_desc :=
@@ -309,6 +312,7 @@ Definition desc_zeroize_masked_large (fg : bn_flag_group) : instruction_desc :=
          (@mk_semi _ ctin [:: cbool; cbool; cbool; cty ] [::] ErrSemUndef
             (nseq 4 (IBool true)) semi)
          refl_equal
+   ; i_init_dflt := init_dflt_true erefl erefl
    |}.
 
 (* [BN.SEL]'s condition (the third source) picks the flag group at

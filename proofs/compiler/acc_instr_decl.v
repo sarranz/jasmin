@@ -795,6 +795,7 @@ Definition _desc_rv_unop
     id_eq_size := refl_equal;
     id_check_dest := check_dest_unop_lword;
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 Let desc_rv_unop := _desc_rv_unop (Ea 1) (Ea 0).
@@ -823,6 +824,7 @@ Definition desc_rv_binop {wsa : wsize}
     id_eq_size := refl_equal;
     id_check_dest := refl_equal;
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 Definition desc_nop :=
@@ -845,6 +847,7 @@ Definition desc_nop :=
     id_eq_size := refl_equal;
     id_check_dest := refl_equal;
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 Definition mk_shifted_sem
@@ -1026,6 +1029,7 @@ Definition desc_bn_basic_unop
     id_eq_size := ltac:(by case: fg);
     id_check_dest := ltac:(by case: fg);
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 Definition desc_bn_basic_binop
@@ -1049,6 +1053,7 @@ Definition desc_bn_basic_binop
     id_eq_size := ltac:(by case: fg);
     id_check_dest := ltac:(by case: fg);
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 Let desc_bin_mlz semi semiZ := idt_drop1 (desc_bn_basic_binop semi semiZ).
@@ -1074,6 +1079,7 @@ Definition desc_bn_basic_carry_binop
     id_eq_size := ltac:(by case: fg);
     id_check_dest := ltac:(by case: fg);
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 Definition desc_BN_CMP : instr_desc_t :=
@@ -1096,6 +1102,7 @@ Definition desc_BN_CMP : instr_desc_t :=
     id_eq_size := ltac:(by case: fg);
     id_check_dest := ltac:(by case: fg);
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 Definition desc_BN_CMPB : instr_desc_t :=
@@ -1119,6 +1126,7 @@ Definition desc_BN_CMPB : instr_desc_t :=
     id_eq_size := ltac:(by case: fg);
     id_check_dest := ltac:(by case: fg);
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 Definition desc_bn_basic_mnemonic : instr_desc_t :=
@@ -1146,18 +1154,15 @@ Notation mk_semi2_2_shifted sh :=
 Notation mk_semi3_2_shifted sh :=
   (arch_mk_semi3_2_shifted (@word_shift_of_reg_shift sh)).
 
-Notation mk_shifted1 mn fg sh :=
+Notation mk_shifted_aux f mn fg :=
   (let d := desc_bn_basic_mnemonic mn fg in
-   arch_mk_shifted ak_bn_shift d (mk_semi1_shifted sh (id_semi_total d))
-  ).
-Notation mk_shifted2 mn fg sh :=
-  (let d := desc_bn_basic_mnemonic mn fg in
-   arch_mk_shifted ak_bn_shift d (mk_semi2_2_shifted sh (id_semi_total d))
-  ).
+   arch_mk_shifted
+     ak_bn_shift d (f d.(id_semi_total)) (init_dflt_true erefl erefl)).
+
+Notation mk_shifted1 mn fg sh := (mk_shifted_aux (mk_semi1_shifted sh) mn fg).
+Notation mk_shifted2 mn fg sh := (mk_shifted_aux (mk_semi2_2_shifted sh) mn fg).
 Notation mk_shifted_carry mn fg sh :=
-  (let d := desc_bn_basic_mnemonic mn fg in
-   arch_mk_shifted ak_bn_shift d (mk_semi3_2_shifted sh (id_semi_total d))
-  ).
+  (mk_shifted_aux (mk_semi3_2_shifted sh) mn fg).
 
 Definition desc_bn_basic_shift_mnemonic
   (mn : bn_basic_mnemonic)
@@ -1224,6 +1229,7 @@ Definition _desc_acc_op_modular_binop
     id_eq_size := refl_equal;
     id_check_dest := refl_equal;
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 Let desc_acc_op_modular_binop mn := _desc_acc_op_modular_binop mn U256.
@@ -1284,6 +1290,7 @@ Definition desc_bn_vec_binop
     id_eq_size := refl_equal;
     id_check_dest := refl_equal;
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 (* [BN.ADDV]/[BN.SUBV], modular variants: each lane is reduced by the lowest
@@ -1309,6 +1316,7 @@ Definition desc_bn_vec_binop_mod
     id_eq_size := refl_equal;
     id_check_dest := refl_equal;
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 (* [BN.SHV]: lanewise shift by an immediate. *)
@@ -1333,6 +1341,7 @@ Definition desc_bn_shv
     id_eq_size := refl_equal;
     id_check_dest := refl_equal;
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 Definition desc_BN_ADDV (vs : vec_size) (modular : bool) : instr_desc_t :=
@@ -1392,6 +1401,7 @@ Definition desc_bn_trn
     id_eq_size := refl_equal;
     id_check_dest := refl_equal;
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 Definition desc_BN_TRN (ts : trn_size) (m : trn_mode) : instr_desc_t :=
@@ -1433,6 +1443,7 @@ Definition desc_bn_binopI
     id_eq_size := ltac:(by case: fg);
     id_check_dest := ltac:(by case: fg);
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 Definition desc_BN_MOV : instr_desc_t :=
@@ -1455,6 +1466,7 @@ Definition desc_BN_MOV : instr_desc_t :=
     id_eq_size := refl_equal;
     id_check_dest := refl_equal;
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 Definition desc_BN_SEL (fg : bn_flag_group) : instr_desc_t :=
@@ -1477,6 +1489,7 @@ Definition desc_BN_SEL (fg : bn_flag_group) : instr_desc_t :=
     id_eq_size := refl_equal;
     id_check_dest := refl_equal;
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 (* TODO_ACC we are not modeling the semantics exactly as specified because we
@@ -1507,6 +1520,7 @@ Definition desc_BN_RSHI : instr_desc_t :=
     id_eq_size := refl_equal;
     id_check_dest := refl_equal;
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 
@@ -1571,6 +1585,7 @@ Definition desc_BN_MULQACC : instr_desc_t :=
     id_eq_size := refl_equal;
     id_check_dest := refl_equal;
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 Definition desc_BN_MULQACC_Z : instr_desc_t :=
@@ -1593,6 +1608,7 @@ Definition desc_BN_MULQACC_Z : instr_desc_t :=
     id_eq_size := refl_equal;
     id_check_dest := refl_equal;
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 Definition semi_BN_MULQACC_WO :
@@ -1626,6 +1642,7 @@ Definition desc_BN_MULQACC_WO : instr_desc_t :=
     id_eq_size := ltac:(by case: fg);
     id_check_dest := ltac:(by case: fg);
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 Definition desc_BN_MULQACC_WO_Z : instr_desc_t :=
@@ -1648,6 +1665,7 @@ Definition desc_BN_MULQACC_WO_Z : instr_desc_t :=
     id_eq_size := ltac:(by case: fg);
     id_check_dest := ltac:(by case: fg);
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 Let mulqacc_so_tin := ty_mlz ++ [:: lword256 ] ++ base_mulqacc_tin.
@@ -1706,6 +1724,7 @@ Definition desc_BN_MULQACC_SO : instr_desc_t :=
     id_eq_size := ltac:(by case: fg);
     id_check_dest := ltac:(by case: fg);
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 Definition desc_BN_MULQACC_SO_Z : instr_desc_t :=
@@ -1730,6 +1749,7 @@ Definition desc_BN_MULQACC_SO_Z : instr_desc_t :=
     id_eq_size := ltac:(by case: fg);
     id_check_dest := ltac:(by case: fg);
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 End MULQACC.
@@ -1798,6 +1818,7 @@ Definition desc_BN_MULV (sh : mulv_shape) (am : mulv_acc) : instr_desc_t :=
     id_eq_size := ltac:(by case: am);
     id_check_dest := ltac:(by case: am);
     id_wf := ltac:(by case: am);
+    id_init_dflt := ltac:(by case: am; apply: init_dflt_true);
   |}.
 
 (* [BN.MULV.L] sources: [wrs1], the lane register and the lane index (smaller
@@ -1845,6 +1866,7 @@ Definition desc_BN_MULV_L
     id_eq_size := ltac:(by case: am);
     id_check_dest := ltac:(by case: am);
     id_wf := ltac:(by case: am);
+    id_init_dflt := ltac:(by case: am; apply: init_dflt_true);
   |}.
 
 End MULV.
@@ -1875,6 +1897,7 @@ Definition desc_BN_WSR op xr is_read : instr_desc_t :=
     id_eq_size := refl_equal;
     id_check_dest := check_dest_unop_lword;
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 (* Replace the 32-bit word of [r] starting at bit [shift] with [w], keeping
@@ -1905,6 +1928,7 @@ Definition desc_MOD_word32W (op : acc_op) (shift : Z) : instr_desc_t :=
     id_eq_size := refl_equal;
     id_check_dest := check_dest_unop_lword;
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 Definition desc_MOD_word32Wzero (op : acc_op) (shift : Z) : instr_desc_t :=
@@ -1927,6 +1951,7 @@ Definition desc_MOD_word32Wzero (op : acc_op) (shift : Z) : instr_desc_t :=
     id_eq_size := refl_equal;
     id_check_dest := check_dest_unop_lword;
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 Definition desc_BN_LD : instr_desc_t :=
@@ -1949,6 +1974,7 @@ Definition desc_BN_LD : instr_desc_t :=
     id_eq_size := refl_equal;
     id_check_dest := check_dest_unop_lword;
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 Definition desc_BN_SD : instr_desc_t :=
@@ -1971,6 +1997,7 @@ Definition desc_BN_SD : instr_desc_t :=
     id_eq_size := refl_equal;
     id_check_dest := check_dest_unop_lword;
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 (* [x, p = #BN_LD_INC([p + off], p)], i.e. [bn.ld x, off(p++)].
@@ -2000,6 +2027,7 @@ Definition desc_BN_LD_INC : instr_desc_t :=
     id_eq_size := refl_equal;
     id_check_dest := refl_equal;
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 (* [[p + off], p = #BN_SD_INC(v, p)], i.e. [bn.sd v, off(p++)].
@@ -2026,6 +2054,7 @@ Definition desc_BN_SD_INC : instr_desc_t :=
     id_eq_size := refl_equal;
     id_check_dest := refl_equal;
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 (* The safety conditions ensure that [w] is [i]. *)
@@ -2053,6 +2082,7 @@ Definition desc_BN_LID (i : nat) : instr_desc_t :=
     id_eq_size := refl_equal;
     id_check_dest := check_dest_unop_lword;
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 (* The safety conditions ensure that [w] is [i]. *)
@@ -2080,6 +2110,7 @@ Definition desc_BN_SID (i : nat) : instr_desc_t :=
     id_eq_size := refl_equal;
     id_check_dest := check_dest_unop_lword;
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 (* [BN_MOVR]: writes wide register [i] with the contents of wide register
@@ -2119,6 +2150,7 @@ Definition desc_BN_MOVR (i j : nat) : instr_desc_t :=
     id_eq_size := refl_equal;
     id_check_dest := check_dest_unop_lword;
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 Definition desc_acc_op (op : acc_op) : instr_desc_t :=

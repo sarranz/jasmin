@@ -221,6 +221,9 @@ Definition wi2i_fi (fi : for_iteration) : cexec (safety_asserts * for_iteration)
       Let: (sc2, e2) := wi2i_e e2 in
       ok (sc1 ++ sc2, FIrange x dir e1 e2)
   | FIrepeat e =>
+      Let _ :=
+        assert (etype_of_expr m e == ETint _) (E.ierror_s "invalid loop count")
+      in
       Let: (sc, e) := wi2i_e e in
       ok (sc, FIrepeat e)
   end.
