@@ -62,16 +62,7 @@ Lemma arr_get_gvar_partial {n} s x (t : WArray.array n) :
 Proof.
   rewrite /get_gvar; case: ifP => // _ hty.
   have hdef := arr_isdef s hty.
-  by rewrite /get_var /= (Vm.get_totalE hdef) hdef.
-Qed.
-
-(* A success of the partial mode is a success of the total mode. *)
-Lemma get_gvar_partialE s x v :
-  get_gvar (sm := partial) (wdb := true) gd (evm s) x = ok v ->
-  get_gvar (sm := total) (wdb := true) gd (evm s) x = ok v.
-Proof.
-  rewrite /get_gvar; case: ifP => // _; rewrite /get_var /=.
-  by case heq: is_defined => //= -[<-]; rewrite (Vm.get_totalE heq) heq.
+  by rewrite /get_var /= (vm_get_totalE hdef) hdef.
 Qed.
 
 (* ------------------------------------------------------------------------- *)
@@ -105,25 +96,25 @@ Lemma sc_to_e_op1 o c e :
   sc_op1_to_e eint_of_word o c e = Papp1 o e.
 Proof. by case: o => //= sg ws; case: c. Qed.
 
-(* [sc_to_e] computes, in the total mode, the interpretation of the condition
+(* [sc_to_e] computes, in the total mode, the interpretation of the expression
    on the values of the arguments: [Papp1] and [Papp2] there are literally the
    [IOp1] and [IOp2] cases of [sem_safety_cond]. *)
 Lemma sem_pexpr_sc_to_e gd0 s es vs c v :
   sem_pexprs_t (wdb := true) gd0 s es = ok vs ->
-  safety_cond_expr c -> safety_cond_below (size es) c ->
+  safety_cond_below (size es) c ->
   sem_pexpr_t (wdb := true) gd0 s (sc_to_e eint_of_word es c) = ok v ->
   sem_safety_cond vs c = ok v.
 Proof.
   move=> hes; elim: c v => //=.
-  + by move=> k v _ hk; rewrite (nth_sem_pexprs_nth hk hes) => -[<-].
-  + move=> o c ih v htot hk.
+  + by move=> k v hk; rewrite (nth_sem_pexprs_nth hk hes) => -[<-].
+  + move=> o c ih v hk.
     rewrite sc_to_e_op1 /=.
-    t_xrbindP => v1 /(ih _ htot hk) hv1.
+    t_xrbindP => v1 /(ih _ hk) hv1.
     rewrite /sem_sop1; t_xrbindP => x hof r hr <-.
     move: hr; rewrite sem_sop1_typed_total => -[<-].
     by rewrite hv1 /= hof.
-  move=> o c1 ih1 c2 ih2 v /andP [ht1 ht2] /andP [hk1 hk2].
-  t_xrbindP => v1 /(ih1 _ ht1 hk1) hv1 v2 /(ih2 _ ht2 hk2) hv2.
+  move=> o c1 ih1 c2 ih2 v /andP [hk1 hk2].
+  t_xrbindP => v1 /(ih1 _ hk1) hv1 v2 /(ih2 _ hk2) hv2.
   rewrite /sem_sop2; t_xrbindP => x1 hof1 x2 hof2 r hr <-.
   move: hr; rewrite sem_sop2_typed_total => -[<-].
   by rewrite hv1 /= hv2 /= hof1 /= hof2.
@@ -132,35 +123,24 @@ Qed.
 (* The assertion generated for a safety condition implies the condition. *)
 Lemma sem_cond_interp_safe gd0 s es vs sc :
   sem_pexprs_t (wdb := true) gd0 s es = ok vs ->
-  sem_eassert gd0 s (safety_cond_to_e es sc) = ok true ->
-  safety_cond_holds vs sc.
+  sem_eassert gd0 s (safety_assert_to_e es sc) = ok true ->
+  safety_assert_holds vs sc.
 Proof.
-  move=> hes; rewrite /safety_cond_to_e /sc_to_eassert.
+  move=> hes; rewrite /safety_assert_to_e /sc_to_eassert.
   case: ifP => [hk | _]; last by move=> [].
-  have hPexpr : forall c, safety_cond_below (size es) c ->
-      sem_eassert gd0 s
-        (Pexpr (if safety_cond_expr c
-                then sc_to_e eint_of_word es c
-                else Pbool false)) = ok true ->
-      safety_cond_holds vs c.
-  + move=> c hkc; case: ifP => [hexp | _]; last by move=> [].
-    rewrite /=; t_xrbindP => v hv /to_boolI ?; subst v.
-    by rewrite /safety_cond_holds (sem_pexpr_sc_to_e hes hexp hkc hv).
-  case: sc hk => [b | z | k | o c | o c1 c2 | o c1 c2 c3] hk;
-    [ exact: (hPexpr (IBool b)) | exact: (hPexpr (IConst z))
-    | exact: (hPexpr (IVar k)) | exact: (hPexpr (IOp1 o c))
-    | exact: (hPexpr (IOp2 o c1 c2)) | ].
-  move: hk => /= /and3P [hk1 hk2 hk3].
-  case: ifP => [/and3P [he1 he2 he3] | _]; last by move=> [].
-  rewrite /= /sem_opN_safety; t_xrbindP => ? ? hv1 ? ? hv2 ? ? hv3 <- <- <- hop.
-  by rewrite /safety_cond_holds /= (sem_pexpr_sc_to_e hes he1 hk1 hv1)
-    (sem_pexpr_sc_to_e hes he2 hk2 hv2) (sem_pexpr_sc_to_e hes he3 hk3 hv3) /= hop.
+  case: sc hk => [c | o c1 c2 c3] /= hk.
+  + t_xrbindP => v hv /to_boolI ?; subst v.
+    by rewrite /safety_assert_holds /= (sem_pexpr_sc_to_e hes hk hv).
+  move: hk => /and3P [hk1 hk2 hk3].
+  rewrite /sem_opN_safety; t_xrbindP => ? ? hv1 ? ? hv2 ? ? hv3 <- <- <- hop.
+  by rewrite /safety_assert_holds /= (sem_pexpr_sc_to_e hes hk1 hv1)
+    (sem_pexpr_sc_to_e hes hk2 hv2) (sem_pexpr_sc_to_e hes hk3 hv3) /= hop.
 Qed.
 
 Lemma sem_cond_interp_safes gd0 s es vs sc :
   sem_pexprs_t (wdb := true) gd0 s es = ok vs ->
-  sem_eassert gd0 s (aands [seq safety_cond_to_e es i | i <- sc]) = ok true ->
-  all (safety_cond_holds vs) sc.
+  sem_eassert gd0 s (aands [seq safety_assert_to_e es i | i <- sc]) = ok true ->
+  all (safety_assert_holds vs) sc.
 Proof.
   move=> hes; elim: sc => [ | sc scs hrec] //=.
   move=> /aandsE_cons [hsc hscs]; rewrite (hrec hscs) andbT.
@@ -173,7 +153,7 @@ Qed.
    what the total access returns.                                            *)
 
 Lemma check_safe_seqP vs scs :
-  all (safety_cond_holds vs) (unzip1 scs) -> check_safe_seq vs scs = ok tt.
+  all (safety_assert_holds vs) (unzip1 scs) -> check_safe_seq vs scs = ok tt.
 Proof.
   elim: scs => [|[c er] scs ih] //=; rewrite /check_safe_seq /=.
   by move=> /andP [-> /ih].
@@ -202,7 +182,7 @@ Proof using get_global_arr_init.
   + by rewrite /sem_pexprs /= (get_gvar_partialE hgv) /= he /=.
   rewrite /sc_arr_get htyx => hsc.
   suff h :
-    all (safety_cond_holds [:: Varr r; Vint i]) (unzip1 (sc_get (arr_size ws len) al aa sz)).
+    all (safety_assert_holds [:: Varr r; Vint i]) (unzip1 (sc_get (arr_size ws len) al aa sz)).
   + have hok : is_ok (WArray.get (sm := total) al aa sz r i).
     + by apply: read_total_ok.
     case hg: (WArray.get (sm := total) al aa sz r i) hok => [w | er] //= _.
@@ -214,9 +194,10 @@ Proof using get_global_arr_init.
   rewrite hal hb /= andbT.
   have h0 : nth undef_b [:: Varr r; Vint i] 0 = Varr r by [].
   have h1 : nth undef_b [:: Varr r; Vint i] 1 = Vint i by [].
-  rewrite (safety_cond_holds_arr_init aa sz (wsize_size sz) h0 h1).
+  rewrite (safety_assert_holds_arr_init aa sz (wsize_size sz) h0 h1).
   move: hb.
-  rewrite (safety_cond_holds_arr_in_bound (arr_size ws len) aa sz (wsize_size sz) h1).
+  rewrite safety_assert_holdsE
+    (safety_cond_holds_arr_in_bound (arr_size ws len) aa sz (wsize_size sz) h1).
   move=> /andP [/ZleP hlo /ZleP hhi].
   move: hgv; rewrite /get_gvar hlv => /get_global_arr_init /allP hinit.
   apply/allP => j; rewrite in_ziota !zify => hj.
@@ -310,7 +291,7 @@ Proof.
   have hes : sem_pexprs_t (wdb := true) gd s [:: e] = ok [:: v].
   + by rewrite /sem_pexprs /= he.
   have hal := sem_cond_interp_safe hes h1.
-  rewrite (safety_cond_holds_to_pointer al sz htop) in hal.
+  rewrite safety_assert_holdsE (safety_cond_holds_to_pointer al sz htop) in hal.
   move: h2 => /=; rewrite he /= htop /= => -[] hall.
   rewrite /validr hal /=.
   move: hall; rewrite all_get_read8 => /allP hg.
@@ -370,9 +351,9 @@ Proof using get_global_arr_init.
     + move: harr => /is_aarrP [ws [len htx]] _.
       have hdef : is_defined (evm s).[gv x].
       + by apply: (arr_isdef s (len := arr_size ws len)); rewrite htx.
-      by rewrite (Vm.get_totalE hdef) hdef /= => -[<-].
+      by rewrite (vm_get_totalE hdef) hdef /= => -[<-].
     rewrite /= /is_var_init => -[] hdef.
-    by rewrite (Vm.get_totalE hdef) hdef.
+    by rewrite (vm_get_totalE hdef) hdef.
   + move=> al aa sz x e he s v /aandsE_cat [/he{}he hsc].
     apply on_arr_gvarP => n r htx.
     move=> /(arr_get_gvar_partial htx) hgvr /=.
@@ -497,23 +478,6 @@ Proof.
   by move: hsub => /subctypeE [ws' [-> hle]]; eexists; rewrite /truncate_val /= truncate_word_le.
 Qed.
 
-Lemma sem_pexpr_type_of gd0 s e v :
-  sem_pexpr (sm := partial) (wdb := true) gd0 s e = ok v ->
-  type_of_val v = eval_atype (type_of_expr e).
-Proof.
-  case: e => /=.
-  1-3: by move=> > [<-].
-  + by move=> x /type_of_get_gvar /eqP.
-  1-2: by move=> >; apply on_arr_gvarP; t_xrbindP => > _ _ > _ _ > _ <-.
-  + by move=> >; t_xrbindP => > _ _ > _ <-.
-  + by move=> >; t_xrbindP => > _ /sem_sop1I [?] [?] [_ _ ->]; apply type_of_to_val.
-  + by move=> >; t_xrbindP => > _ > _ /sem_sop2I [?] [?] [?] [_ _ _ ->]; apply type_of_to_val.
-  + by rewrite /sem_opN => >; t_xrbindP => > _ > _ <-; apply type_of_to_val.
-  t_xrbindP => > _ _ > _ ht1 > _ ht2 <-; case: ifP => ?.
-  + by apply: truncate_val_has_type ht1.
-  by apply: truncate_val_has_type ht2.
-Qed.
-
 (* ------------------------------------------------------------------------- *)
 (* Correctness of the pass                                                    *)
 
@@ -628,9 +592,9 @@ Proof using check_dest_body get_global_arr_init.
           by exists (v' :: vs').
         (* the asserted conditions are [i_safe]; they hold on the truncated
            arguments too, so the two modes of the descriptor agree *)
-        have hall : all (safety_cond_holds vs') (i_safe (get_instr_desc o)).
+        have hall : all (safety_assert_holds vs') (i_safe (get_instr_desc o)).
         + case: (elimT and4P (i_wf (get_instr_desc o))) => hwf _ _ _.
-          rewrite (all_safety_cond_holds_truncate htr hwf).
+          rewrite (all_safety_assert_holds_truncate htr hwf).
           by apply: sem_cond_interp_safes hewc hsco.
         rewrite /exec_sopn /sopn_sem /sopn_sem_ /semi /mk_semi.
         case: (i_valid (get_instr_desc o)) => //=.
@@ -714,7 +678,7 @@ Proof using check_dest_body get_global_arr_init.
       move=> > _ _ _ hdef; rewrite /finalize_funcall /=.
       rewrite /get_var_is (mapM_ext (f2 := fun x : var_i => get_var (sm := partial) (wdb := true) (evm s) x)).
       + by t_xrbindP => vs -> /= vs2 -> /= <-; eauto.
-      by move=> x /hdef hx; rewrite /get_var (Vm.get_totalE hx).
+      by move=> x /hdef hx; rewrite /get_var (vm_get_totalE hx).
     by move=> fr1 fr2 hfr; rewrite /= in hfr; subst fr2; rewrite -sem_post_sc.
 Qed.
 

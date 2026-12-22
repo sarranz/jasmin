@@ -41,46 +41,46 @@ Proof. by []. Qed.
 
 Lemma op1_safe_ok (o : sop1) :
   let t := type_of_op1 o in
-  all (safety_cond_wt [:: eval_atype t.1]) (op1_safe o).
+  all (safety_assert_wt [:: eval_atype t.1]) (op1_safe o).
 Proof.
 case: o => //= sg o; case: o => //= sz; case: sg => //=.
-all: by rewrite /safety_cond_wt /sc_neqi /sc_eqi /sc_toint /= cmp_le_refl.
+all: by rewrite /safety_assert_wt /sc_neqi /sc_eqi /sc_toint /= cmp_le_refl.
 Qed.
 
 Lemma op2_safe_ok (o : sop2) :
   let t := type_of_op2 o in
-  all (safety_cond_wt [:: eval_atype t.1.1; eval_atype t.1.2]) (op2_safe o).
+  all (safety_assert_wt [:: eval_atype t.1.1; eval_atype t.1.2]) (op2_safe o).
 Proof.
 case: o => //= [sg [|sz] | sg [|sz] | sg sz o] //=.
 1-2: by case: sg => //=;
-  rewrite /safety_cond_wt /sc_not_zero /sc_not /sc_and /sc_eqi /sc_neqi /sc_toint /=
+  rewrite /safety_assert_wt /sc_not_zero /sc_not /sc_and /sc_eqi /sc_neqi /sc_toint /=
           !cmp_le_refl.
 case: o => //=; case: sg => //=.
-all: by rewrite /safety_cond_wt /sc_in_range /sc_and /sc_lei /sc_addi /sc_muli
+all: by rewrite /safety_assert_wt /sc_in_range /sc_and /sc_lei /sc_addi /sc_muli
                 /sc_not_zero /sc_not /sc_eqi /sc_neqi /sc_toint /= !cmp_le_refl.
 Qed.
 
 (* -------------------------------------------------------------------- *)
 (* ** Under the conditions, the semantics is the total one               *)
 
-Lemma sem_sop1_typed_safeE (o : sop1) (v1 : value) x1 :
+Lemma sem_sop1_typed_safeE {sm : SemMode} (o : sop1) (v1 : value) x1 :
   of_val (eval_atype (type_of_op1 o).1) v1 = ok x1 ->
-  all (safety_cond_holds [:: v1]) (op1_safe o) ->
+  all (safety_assert_holds [:: v1]) (op1_safe o) ->
   sem_sop1_typed o x1 = ok (sem_sop1_total o x1).
 Proof.
 move=> hof hall.
 have htr : mapM2 ErrType truncate_val [:: eval_atype (type_of_op1 o).1] [:: v1]
              = ok [:: to_val x1].
 + by rewrite /= /truncate_val hof.
-have {}hall : all (safety_cond_holds [:: to_val x1]) (op1_safe o).
-+ by rewrite (all_safety_cond_holds_truncate htr (op1_safe_ok o)).
+have {}hall : all (safety_assert_holds [:: to_val x1]) (op1_safe o).
++ by rewrite (all_safety_assert_holds_truncate htr (op1_safe_ok o)).
 by rewrite /sem_sop1_typed mk_sem_op1E (check_safe_ok ErrArith hall).
 Qed.
 
-Lemma sem_sop2_typed_safeE (o : sop2) (v1 v2 : value) x1 x2 :
+Lemma sem_sop2_typed_safeE {sm : SemMode} (o : sop2) (v1 v2 : value) x1 x2 :
   of_val (eval_atype (type_of_op2 o).1.1) v1 = ok x1 ->
   of_val (eval_atype (type_of_op2 o).1.2) v2 = ok x2 ->
-  all (safety_cond_holds [:: v1; v2]) (op2_safe o) ->
+  all (safety_assert_holds [:: v1; v2]) (op2_safe o) ->
   sem_sop2_typed o x1 x2 = ok (sem_sop2_total o x1 x2).
 Proof.
 move=> hof1 hof2 hall.
@@ -88,8 +88,8 @@ have htr : mapM2 ErrType truncate_val
              [:: eval_atype (type_of_op2 o).1.1; eval_atype (type_of_op2 o).1.2]
              [:: v1; v2] = ok [:: to_val x1; to_val x2].
 + by rewrite /= /truncate_val hof1 /= hof2.
-have {}hall : all (safety_cond_holds [:: to_val x1; to_val x2]) (op2_safe o).
-+ by rewrite (all_safety_cond_holds_truncate htr (op2_safe_ok o)).
+have {}hall : all (safety_assert_holds [:: to_val x1; to_val x2]) (op2_safe o).
++ by rewrite (all_safety_assert_holds_truncate htr (op2_safe_ok o)).
 by rewrite /sem_sop2_typed mk_sem_op2E (check_safe_ok ErrArith hall).
 Qed.
 
@@ -104,9 +104,10 @@ Lemma divmod_eq sz sg T (r : T) (w1 w2 : word sz) :
    then Error ErrArith else ok r).
 Proof.
 rewrite /check_safe /sc_divmod /=.
-rewrite (safety_cond_holds_not_zero (vs := [:: Vword w1; Vword w2]) (k:=1) erefl).
+rewrite safety_assert_holdsE
+        (safety_cond_holds_not_zero (vs := [:: Vword w1; Vword w2]) (k:=1) erefl).
 case: sg => /=; last by rewrite andbT; case: (w2 == 0%w).
-rewrite /safety_cond_holds /sc_not /sc_and /sc_eqi /sc_toint /= !truncate_word_u /= andbT.
+rewrite /safety_assert_holds /sc_not /sc_and /sc_eqi /sc_toint /= !truncate_word_u /= andbT.
 have -> : (wsigned w1 =? wmin_signed sz)%Z = (wsigned w1 == wmin_signed sz) by [].
 have -> : (wsigned w2 =? -1)%Z = (w2 == (-1)%R).
 + by rewrite -{1}(wsignedN1 sz) (int_of_word_eqb Signed w2 (-1)%R).
@@ -125,6 +126,42 @@ Lemma sem_sop2_typed_modE sg sz (w1 w2 : word sz) :
   (if ((w2 == 0) || [&& sg == Signed, wsigned w1 == wmin_signed sz & w2 == -1%w])%w
    then Error ErrArith else ok (signed wmod wmodi sg w1 w2)).
 Proof. by rewrite /sem_sop2_typed mk_sem_op2E divmod_eq. Qed.
+
+(* -------------------------------------------------------------------- *)
+(* ** The [wint] operators on integers                                   *)
+
+(* The results of the [wint] operators, read as integers, when their
+   conditions hold: what [wint_int] computes. *)
+
+(* The shift right of a [wint] is the arithmetic shift right of the integer:
+   it never leaves the range. *)
+Lemma int_of_word_shr sg sz (w1 : word sz) (w2 : u8) :
+  int_of_word sg (signed (@sem_shr sz) (@sem_sar sz) sg w1 w2) =
+  zasr (int_of_word sg w1) (wunsigned w2).
+Proof.
+  have [h1 h2] := wunsigned_range w2.
+  have hz : forall i, zasr i (wunsigned w2) = (i / 2 ^ wunsigned w2)%Z.
+  + move=> i; rewrite /zasr /zlsl; case: ZleP => h.
+    + have -> : wunsigned w2 = 0%Z by Lia.lia.
+      by rewrite Z.mul_1_r Z.div_1_r.
+    by rewrite Z.opp_involutive.
+  rewrite hz.
+  have hd : (0 < 2 ^ wunsigned w2)%Z by apply Z.pow_pos_nonneg.
+  have hr : signed in_uint_range in_sint_range sg sz (int_of_word sg w1 / 2 ^ wunsigned w2)%Z.
+  + case: (sg) => /=; apply/andP; split; apply/ZleP.
+    + have [? ?] := wsigned_range w1; have ? : (wmin_signed sz < 0)%Z.
+      + by rewrite /wmin_signed; have := half_modulus_pos sz; Lia.lia.
+      by apply Z.div_le_lower_bound => //; Lia.nia.
+    + have [? ?] := wsigned_range w1; have ? : (0 < wmax_signed sz)%Z by case: (sz).
+      by apply Z.div_le_upper_bound => //; Lia.nia.
+    + by have [? ?] := wunsigned_range w1; apply Z.div_pos.
+    rewrite /wmax_unsigned; have [? ?] := wunsigned_range w1; have ? : (1 <= wbase sz)%Z by case: (sz).
+    by apply Z.div_le_upper_bound => //; Lia.nia.
+  rewrite -(int_of_word_wrepr hr); congr int_of_word.
+  rewrite -Z.shiftr_div_pow2 //; case: (sg) => /=.
+  + by rewrite /sem_sar /sem_shift wsar_alt.
+  by rewrite /sem_shr /sem_shift wshr_alt.
+Qed.
 
 (* -------------------------------------------------------------------- *)
 (* ** The n-ary operators                                                *)

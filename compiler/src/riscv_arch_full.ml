@@ -81,6 +81,10 @@ module Riscv_core = struct
     | DIVU -> ToRocq.pp_bare fmt "DIVU"
     | REM -> ToRocq.pp_bare fmt "REM"
     | REMU -> ToRocq.pp_bare fmt "REMU"
+    | AES32DSI -> ToRocq.pp_bare fmt "AES32DSI"
+    | AES32DSMI -> ToRocq.pp_bare fmt "AES32DSMI"
+    | AES32ESI -> ToRocq.pp_bare fmt "AES32ESI"
+    | AES32ESMI -> ToRocq.pp_bare fmt "AES32ESMI"
 
   let pp_extra_op_for_rocq fmt (o : extra_op) =
     let open Riscv_extra in

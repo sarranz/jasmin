@@ -161,7 +161,6 @@ compiler/unionfind.v
 compiler/unionfind_proof.v
 compiler/unrolling.v
 compiler/unrolling_proof.v
-compiler/wint_int.v
 compiler/wint_word.v
 compiler/wint_word_proof.v
 compiler/x86_decl.v
@@ -243,14 +242,12 @@ lang/waes.v
 lang/warray_.v
 lang/word.v
 lang/wsize.v
-<<<<<<< HEAD
 printing/atoi.v
 printing/data.v
 printing/expr_notations.v
 printing/lval_notations.v
 printing/cmd_notations.v
 printing/notations.v
-=======
 toEC/for_to_while.v
 toEC/for_to_while_proof.v
 toEC/normalize_calls.v
@@ -267,4 +264,5 @@ toEC/toec_prog.v
 toEC/toec_proof.v
 toEC/toec_while.v
 toEC/toec_while_proof.v
->>>>>>> main
+toEC/wint_int.v
+toEC/wint_int_proof.v
